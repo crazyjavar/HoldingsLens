@@ -64,7 +64,8 @@ export async function refreshHoldings(options = {}) {
         // 确定当前更新模式：
         // 'HK_ONLY': 大 A 关门，港股开盘 -> 仅更新港股
         // 'CN_ONLY': 大 A 开盘，港股关门 -> 仅更新 A 股
-        // 'ALL': 两市均开盘，或强制刷新
+        // 'ALL': 两市均开盘
+        // 'NONE': 两市均休市（在 force 时可能走到此处，所有标的平盘休市处理）
         let updateMode = 'ALL';
         if (!isCnOpen && isHkOpen) {
             updateMode = 'HK_ONLY';
@@ -74,8 +75,12 @@ export async function refreshHoldings(options = {}) {
             updateMode = 'CN_ONLY';
             console.log('[refresh] 命中状态：大 A 开市，港股休市。仅更新 A 股标的。');
         }
-        // 若需要更新 A 股（非 HK_ONLY 模式），且 A 股持仓/自选有未拉取的标的，补全拉取 A 股行情
-        if (updateMode !== 'HK_ONLY') {
+        else if (!isCnOpen && !isHkOpen) {
+            updateMode = 'NONE';
+            console.log('[refresh] 命中状态：大 A 与港股均未开盘。所有标的按休市平盘处理。');
+        }
+        // 若需要更新 A 股（非 HK_ONLY 且非 NONE 模式），且 A 股持仓/自选有未拉取的标的，补全拉取 A 股行情
+        if (updateMode !== 'HK_ONLY' && updateMode !== 'NONE') {
             const cnSymbols = [...new Set([
                     ...cnHoldings.map(h => toSymbol(h.code)),
                     ...cnWlSymbols,
@@ -108,16 +113,17 @@ export async function refreshHoldings(options = {}) {
             // 查询今天以前的最新历史记录，用作休市锚定与昨收价基准
             const latestRow = db.prepare('SELECT market, price, quantity FROM holdings WHERE code = ? AND date < ? ORDER BY date DESC LIMIT 1').get(code, today);
             const fx = isHK ? getFxRate() : 1.0;
-            // 判定该标的今天是否参与实时行情更新：
-            // - 港股：在 HK_ONLY 或 ALL 模式下，且港股今日开盘且有行情
-            // - A 股：在 CN_ONLY 或 ALL 模式下，且 A 股今日开盘且有行情
-            const shouldUpdate = isHK
-                ? (updateMode === 'HK_ONLY' || isHkOpen || force) && !!quote
-                : (updateMode !== 'HK_ONLY' && (isCnOpen || force)) && !!quote;
+            // 判定该标的今天是否参与实时行情更新并产生当日盈亏：
+            // 1. 港股：港股市场必须开市（isHkOpen），行情必须存在，且行情日期不能是历史日期（防止休市或停牌标的按旧行情算盈亏）
+            // 2. A股：A股市场必须开市（isCnOpen），行情必须存在，且行情日期不能是历史日期（防止休市或停牌标的按旧行情算盈亏）
+            // 重要规则：休市市场的标的绝不参与当日行情波动更新（即使 force=true 也是如此），当日盈亏严格为 0。
+            const isMarketOpen = isHK ? isHkOpen : isCnOpen;
+            const hasFreshQuote = !!quote && (!quote.lastTradeDate || quote.lastTradeDate === today);
+            const shouldUpdate = isMarketOpen && hasFreshQuote;
             let market, prevMkt, dayPnl, dayRate;
             let effectivePrice, prevCloseToUse;
             if (!shouldUpdate) {
-                // 休市或跳过更新的标的：平盘处理，当日盈亏归零，现价与市值沿用上一交易日收盘
+                // 休市、停牌或跳过更新的标的：平盘处理，当日盈亏归零，现价与市值沿用上一交易日收盘
                 const fallbackPrice = (latestRow && latestRow.price > 0)
                     ? latestRow.price
                     : (quote?.previousClose || quote?.current || cost);
@@ -127,7 +133,8 @@ export async function refreshHoldings(options = {}) {
                 prevMkt = market;
                 dayPnl = 0.0;
                 dayRate = '0.00%';
-                console.log(`[refresh] 标的 ${name} (${code}) 休市，保持上一交易日收盘价 ${fallbackPrice}，计算市值 ${market}，当日盈亏归零`);
+                const reason = !isMarketOpen ? '市场休市' : (!hasFreshQuote ? '标的停牌/无今日成交' : '无行情数据');
+                console.log(`[refresh] 标的 ${name} (${code}) ${reason}，保持上一交易日收盘价 ${fallbackPrice}，计算市值 ${market}，当日盈亏归零`);
             }
             else {
                 // 正常更新标的
@@ -208,9 +215,8 @@ export async function refreshHoldings(options = {}) {
     `).run(today, Math.round(totalMarket * 100) / 100, Math.round(totalDayPnl * 100) / 100, totalDayRate, Math.round(totalPnl * 100) / 100, totalPnlRate, new Date().toISOString());
         lastRefreshTime = new Date().toISOString();
         console.log(`[refresh] 完成，${rows.length} 条持仓写入 SQLite (模式: ${updateMode})`);
-        // 自选股快照写入：大 A 闭市时只更新港股自选
-        const onlyHkWatchlist = (updateMode === 'HK_ONLY');
-        await refreshWatchlistPrices(today, quotes, onlyHkWatchlist).catch((e) => console.warn('[watchlist] 快照写入失败:', e.message));
+        // 自选股快照写入：仅更新今日开市市场的自选股
+        await refreshWatchlistPrices(today, quotes, isHkOpen, isCnOpen).catch((e) => console.warn('[watchlist] 快照写入失败:', e.message));
         return { ok: true, date: today, count: rows.length };
     }
     catch (err) {
@@ -226,13 +232,18 @@ export async function refreshHoldings(options = {}) {
  * 行情复用 refreshHoldings 主流程已抓取的 quotes（同一时刻同一份数据），不再二次联网抓取。
  * @param {string} today - YYYY-MM-DD
  * @param {Record<string, QuoteResult>} quotes - 主流程已抓取的行情
- * @param {boolean} onlyHK - 是否仅写入港股自选（当大 A 休市时）
+ * @param {boolean} isHkOpen - 港股今日是否开市
+ * @param {boolean} isCnOpen - A 股今日是否开市
  */
-async function refreshWatchlistPrices(today, quotes, onlyHK = false) {
+async function refreshWatchlistPrices(today, quotes, isHkOpen, isCnOpen) {
     const items = db.prepare('SELECT code, added_price FROM watchlist').all();
     if (items.length === 0)
         return;
-    const targetItems = onlyHK ? items.filter(it => it.code.endsWith('.HK')) : items;
+    // 仅更新今日开市市场的自选股
+    const targetItems = items.filter(it => {
+        const isHK = it.code.endsWith('.HK');
+        return isHK ? isHkOpen : isCnOpen;
+    });
     if (targetItems.length === 0)
         return;
     const upsert = db.prepare(`
@@ -248,7 +259,8 @@ async function refreshWatchlistPrices(today, quotes, onlyHK = false) {
         for (const item of targetItems) {
             const sym = sinaSymbol(item.code);
             const q = quotes[sym];
-            if (!q)
+            // 必须有行情，且如果带日期不能是历史旧日期
+            if (!q || (q.lastTradeDate && q.lastTradeDate !== today))
                 continue;
             const addedPrice = item.added_price;
             const pct = addedPrice > 0

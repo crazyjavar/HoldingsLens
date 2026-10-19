@@ -107,9 +107,10 @@ watchlist.get('/', (c) => {
         const currentPrice = snap ? snap.price : null;
         const prevClose = snap ? snap.prev_close : null;
         const pctVsAdded = snap ? snap.pct_vs_added : null;
-        const dayPct = (currentPrice && prevClose && prevClose > 0)
+        const isTodaySnap = Boolean(snap && latestDateRow && snap.date === latestDateRow.date);
+        const dayPct = (currentPrice && prevClose && prevClose > 0 && isTodaySnap)
             ? `${((currentPrice - prevClose) / prevClose * 100).toFixed(2)}%`
-            : null;
+            : '0.00%';
         return {
             code,
             name: item.name,
