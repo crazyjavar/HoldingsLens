@@ -1,4 +1,5 @@
 // ── KPI / 仓位结构 / 表格渲染与持仓数据加载 ──────────────────
+import { getTransactionDetail, invalidateTransactionDetails } from './transaction-cache.js';
 import { state } from './state.js';
 import {
   toNum, formatPercent, formatDayPercent, moneyFormatter,
@@ -37,6 +38,7 @@ export async function loadLatest(isSilent = false, forceRender = false) {
   const snapshot = JSON.stringify([holdings, data.summary ? summaryFields : null]);
   state.summary = data.summary;
   if (!forceRender && snapshot === latestRenderSnapshot) return;
+  invalidateTransactionDetails();
   state.holdings = holdings;
   document.getElementById('sourceState').textContent = 'API 实时数据';
   render(isSilent);
@@ -300,7 +302,7 @@ function renderPnl() {
       <div class="bar-row">
         <div class="bar-name" title="${escapeHtml(x.name)}">${escapeHtml(x.name)}</div>
         <div class="track"><div class="fill ${x.pnl >= 0 ? 'gain' : 'loss'}" style="width:${(Math.abs(x.pnl) / maxAbs * 100).toFixed(2)}%"></div></div>
-        <div class="bar-value ${x.pnl >= 0 ? 'positive' : 'negative'}">${moneyFormatter.format(x.pnl)}</div>
+        <div class="bar-value ${x.pnl >= 0 ? 'positive' : 'negative'}">${state.hideValues ? '****' : moneyFormatter.format(x.pnl)}</div>
       </div>`).join('');
 }
 
@@ -350,16 +352,16 @@ function renderTable(isSilent = false) {
     const isExpanded = state.expandedHoldingCode === x.code;
     const isHK = x.code.endsWith('.HK');
 
-    // 格式化各列数值
+    // 隐私模式仅隐藏金额、股数、成本与现价；收益率与仓位占比保留（与 KPI/结构分析口径一致）。
     const marketText = state.hideValues ? '****' : formatAppMarket(x.marketValue);
     const dayPnlAmtText = state.hideValues ? '****' : formatAppPnl(x.dayPnl);
     const dayRateVal = Number(x.dayPnlRate);
     const dayRateSign = dayRateVal > 0 ? '+' : '';
-    const dayRateText = state.hideValues ? '****' : (dayRateVal !== 0 ? `${dayRateSign}${formatDayPercent(dayRateVal)}` : '0.000%');
+    const dayRateText = dayRateVal !== 0 ? `${dayRateSign}${formatDayPercent(dayRateVal)}` : '0.000%';
     const dayPnlColorClass = x.dayPnl > 0 ? 'pnl-gain' : (x.dayPnl < 0 ? 'pnl-loss' : 'pnl-flat');
 
     const pnlAmtText = state.hideValues ? '****' : formatAppPnl(x.pnl);
-    const pnlRateText = state.hideValues ? '****' : `${Number(x.pnlRate).toFixed(3)}%`;
+    const pnlRateText = `${Number(x.pnlRate).toFixed(3)}%`;
     const qtyText = state.hideValues ? '****' : String(Math.round(x.quantity));
     const costText = state.hideValues ? '****' : (
       x.costPrice === '-' ? '-' : (isHK ? `HK$${toNum(x.costPrice).toFixed(3)}` : toNum(x.costPrice).toFixed(3))
@@ -367,7 +369,7 @@ function renderTable(isSilent = false) {
     const priceText = state.hideValues ? '****' : (
       x.currentPrice === '-' ? '-' : (isHK ? `HK$${toNum(x.currentPrice).toFixed(3)}` : toNum(x.currentPrice).toFixed(3))
     );
-    const weightText = state.hideValues ? '****' : formatPercent(x.weight);
+    const weightText = formatPercent(x.weight);
     const weightNum = toNum(x.weight);
 
     // 整行颜色类：盈利整行红、亏损整行蓝
@@ -446,8 +448,8 @@ function renderTable(isSilent = false) {
 
       const marketText = state.hideValues ? '****' : formatAppMarket(curMarket);
       const pnlAmtText = state.hideValues ? '****' : formatAppPnl(curPnl);
-      const pnlRateText = state.hideValues ? '****' : `${curPnlRate >= 0 ? '+' : ''}${curPnlRate.toFixed(3)}%`;
-      const weightText = state.hideValues ? '****' : formatPercent(curWeight);
+      const pnlRateText = `${curPnlRate >= 0 ? '+' : ''}${curPnlRate.toFixed(3)}%`;
+      const weightText = formatPercent(curWeight);
 
       const isProfit = curPnl > 0;
       const isLoss = curPnl < 0;
@@ -455,7 +457,7 @@ function renderTable(isSilent = false) {
 
       const totalDayRateVal = curMarket > 0 ? (curDayPnl / (curMarket - curDayPnl) * 100) : 0;
       const dayPnlText = state.hideValues ? '****' : formatAppPnl(curDayPnl);
-      const dayRateText = state.hideValues ? '****' : `${totalDayRateVal >= 0 ? '+' : ''}${formatDayPercent(totalDayRateVal)}`;
+      const dayRateText = `${totalDayRateVal >= 0 ? '+' : ''}${formatDayPercent(totalDayRateVal)}`;
       const dayRowColorClass = curDayPnl > 0 ? 'pnl-gain' : (curDayPnl < 0 ? 'pnl-loss' : 'pnl-flat');
 
       tfoot.innerHTML = `
@@ -543,6 +545,7 @@ function positionTxTooltip(e, tip) {
 }
 
 function showTxTooltip(e, content) {
+  if (state.hideValues) return;
   const tip = getOrCreateTxTooltip();
   tip.innerHTML = content;
   tip.classList.add('visible');
@@ -551,11 +554,11 @@ function showTxTooltip(e, content) {
 
 function hideTxTooltip() {
   const tip = document.getElementById('txFloatingTooltip');
-  if (tip) tip.classList.remove('visible');
+  if (tip) { tip.classList.remove('visible'); tip.innerHTML = ''; }
 }
 
 function updateBannerActive(bannerEl, txData, currentPrice, isHK) {
-  if (!bannerEl) return;
+  if (!bannerEl || state.hideValues) return;
   const { isBuy, tradeDate, quantity, price, pctChange, profitCny } = txData;
   const isUp = pctChange >= 0;
   const isProfit = profitCny >= 0;
@@ -584,7 +587,7 @@ function updateBannerActive(bannerEl, txData, currentPrice, isHK) {
 }
 
 function resetBanner(bannerEl, currentPrice, isHK) {
-  if (!bannerEl) return;
+  if (!bannerEl || state.hideValues) return;
   bannerEl.className = 'detail-calc-banner';
   bannerEl.innerHTML = `
     <div class="calc-banner-default">
@@ -595,11 +598,18 @@ function resetBanner(bannerEl, currentPrice, isHK) {
 }
 
 /** 异步加载并渲染某只股票的交易历史与期初信息 */
+function maskHoldingDetail(code, cardEl) {
+  hideTxTooltip();
+  cardEl.innerHTML = `<div class="detail-header"><span>隐私模式已隐藏持仓与交易明细</span><button class="detail-close-btn" type="button" data-close-code="${escapeHtml(code)}">收起</button></div>`;
+}
+
 async function loadHoldingDetail(code, name, cardEl) {
+  if (state.hideValues) { maskHoldingDetail(code, cardEl); return; }
   try {
-    const resp = await fetch(`/api/transactions/${encodeURIComponent(code)}`);
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const data = await resp.json();
+    const data = await getTransactionDetail(code);
+    if (cardEl.isConnected === false) return;
+    // 隐私开关可能发生在请求等待期间，渲染前重新检查。
+    if (state.hideValues) { maskHoldingDetail(code, cardEl); return; }
     const txList = data.transactions || [];
     const opening = data.opening;
     const base = data.base;
@@ -664,7 +674,7 @@ async function loadHoldingDetail(code, name, cardEl) {
               ${txList.map(tx => {
                 const isBuy = tx.type === 'buy';
                 const isDiv = tx.type === 'dividend';
-                const isInit = tx.note === '初始持仓';
+                const isInit = tx.is_initial === 1;
 
                 // 计算实时涨跌幅与卖出收益（分红记录不参与实时测算）
                 let pctChange = null;
@@ -829,6 +839,8 @@ async function loadHoldingDetail(code, name, cardEl) {
       });
     });
   } catch (err) {
+    if (cardEl.isConnected === false) return;
+    if (state.hideValues) { maskHoldingDetail(code, cardEl); return; }
     cardEl.innerHTML = `
       <div class="detail-empty" style="color:var(--red);">
         <span>⚠️ 获取交易记录失败: ${escapeHtml(err.message)}</span>
@@ -839,6 +851,7 @@ async function loadHoldingDetail(code, name, cardEl) {
 }
 
 export function render(isSilent = false) {
+  hideTxTooltip();
   renderKpis(isSilent);
   renderAllocation();
   renderPnl();

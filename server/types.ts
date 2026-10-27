@@ -55,6 +55,7 @@ export interface DailySummary {
 
 /** 交易流水 */
 export interface Transaction {
+  is_initial: number;
   id: number;
   code: string;
   type: string;

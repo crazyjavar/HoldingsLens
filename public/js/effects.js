@@ -6,6 +6,7 @@ import { toNum, formatPercent, formatDayPercent, moneyFormatter } from './utils.
 export function animateNumericKpi(elementId, targetVal, startVal = 0, isPercent = false, prefix = '', isDayPercent = false) {
   const el = document.getElementById(elementId);
   if (!el) return;
+  if (state.hideValues) return;
   const formatFn = isPercent ? (isDayPercent ? formatDayPercent : formatPercent) : moneyFormatter.format.bind(moneyFormatter);
   if (typeof gsap === 'undefined') {
     const valStr = formatFn(targetVal);
@@ -24,6 +25,7 @@ export function animateNumericKpi(elementId, targetVal, startVal = 0, isPercent 
     ease: "power2.out",
     overwrite: "auto",
     onUpdate: () => {
+      if (state.hideValues) return;
       const valStr = formatFn(obj.value);
       el.textContent = prefix + valStr;
     }
@@ -105,6 +107,8 @@ export function renderEffect(totalRate, dayPnl, summary) {
   }
 
   weeklyEl.hidden = true;
+  document.getElementById('weeklyReportValue').textContent = '';
+  document.getElementById('weeklyReportRate').textContent = '';
 
   if (isWinning) {
     titleEl.textContent = '势能：雄霸天下';

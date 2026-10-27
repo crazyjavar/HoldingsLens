@@ -6,7 +6,7 @@ import { state } from './js/state.js';
 import { loadLatest, render } from './js/rendering.js';
 import { loadHistory, renderHistoryChart, resizeHistoryChart } from './js/history.js';
 import { loadIndices } from './js/indices.js';
-import { loadMgmt } from './js/transactions.js';
+import { loadMgmt, reRenderTransactions } from './js/transactions.js';
 import { loadWatchlist, reRenderWatchlist, adjustWatchlistPosition } from './js/watchlist.js';
 
 // ── 手动刷新按钮 ─────────────────────────────────────────
@@ -85,6 +85,7 @@ document.getElementById('privacyBtn').addEventListener('click', () => {
   }
   // 重绘页面，采用静默刷新避免数字动画闪烁
   render(true);
+  reRenderTransactions();
   reRenderWatchlist(true);
   if (state.historyData) renderHistoryChart(state.historyData);
 });

@@ -10,21 +10,13 @@
  */
 
 import { DatabaseSync } from 'node:sqlite';
-import { resolve, dirname, basename } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { ROOT, DB_PATH } from './paths.js';
+export { ROOT, DB_PATH } from './paths.js';
+export { beijingParts, beijingDate, isTradingHours } from './calendar.js';
 import { fetchHkdCnyRate, sinaSymbol } from './fetcher.js';
 
 import type { BaseHolding, AppMetadata, FxRateResult, SeedHolding, CountRow } from './types.js';
 
-const currentDir = dirname(fileURLToPath(import.meta.url));
-export const ROOT = basename(currentDir) === 'dist'
-  ? resolve(currentDir, '../..')
-  : resolve(currentDir, '..');
-
-// ── SQLite 初始化 ─────────────────────────────────────────
-export const DB_PATH = process.env.HOLDINGS_DB_PATH
-  ? resolve(process.env.HOLDINGS_DB_PATH)
-  : resolve(ROOT, 'holdings.db');
 console.log(`[init] 使用 SQLite 数据库: ${DB_PATH}`);
 export const db = new DatabaseSync(DB_PATH);
 
@@ -123,9 +115,19 @@ db.exec(`
 
   -- 补齐高频查询索引
   CREATE INDEX IF NOT EXISTS idx_transactions_code ON transactions(code);
+  CREATE INDEX IF NOT EXISTS idx_transactions_trade_date ON transactions(trade_date DESC, id DESC);
   CREATE INDEX IF NOT EXISTS idx_holdings_code_date ON holdings(code, date);
   CREATE INDEX IF NOT EXISTS idx_watchlist_price_code_date ON watchlist_price(code, date);
 `);
+
+// 显式标识期初流水，只在首次升级时从旧备注迁移；之后不再以备注判定。
+const txColumns = db.prepare<{ name: string }>('PRAGMA table_info(transactions)').all();
+if (!txColumns.some(c => c.name === 'is_initial')) {
+  db.exec(`BEGIN;
+    ALTER TABLE transactions ADD COLUMN is_initial INTEGER NOT NULL DEFAULT 0 CHECK(is_initial IN (0,1));
+    UPDATE transactions SET is_initial = 1 WHERE note = '初始持仓';
+    COMMIT;`);
+}
 
 // ── 持仓基础数据种子（仅用于首次初始化 base_holdings 表）────
 // 后续所有修改通过 /api/transactions 完成，此处不再参与计算
@@ -222,38 +224,4 @@ export async function refreshFxRate(): Promise<FxRateResult & { fallback: boolea
  */
 export function toSymbol(code: string): string {
   return sinaSymbol(code);
-}
-
-/**
- * 北京时间工具。Asia/Shanghai 全年固定 UTC+8（无夏令时），
- * 因此用 Date 的 UTC 字段承载北京时间墙钟，避免依赖服务器本地时区，
- * 以及 \`new Date(toLocaleString(...))\` 对本地化字符串的反向解析。
- */
-export function beijingParts(date: Date = new Date()) {
-  const t = new Date(date.getTime() + 8 * 60 * 60 * 1000);
-  return {
-    year:    t.getUTCFullYear(),
-    month:   t.getUTCMonth() + 1,
-    date:    t.getUTCDate(),
-    day:     t.getUTCDay(), // 0=周日, 6=周六
-    hours:   t.getUTCHours(),
-    minutes: t.getUTCMinutes(),
-    seconds: t.getUTCSeconds(),
-  };
-}
-
-/** 北京时间日期字符串 YYYY-MM-DD */
-export function beijingDate(date: Date = new Date()): string {
-  const p = beijingParts(date);
-  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.date).padStart(2, '0')}`;
-}
-
-/**
- * 判断当前是否在交易时段（工作日 9:25 - 16:10，同时覆盖 A 股与港股交易时段）
- */
-export function isTradingHours(): boolean {
-  const p = beijingParts();
-  if (p.day === 0 || p.day === 6) return false;
-  const total = p.hours * 60 + p.minutes;
-  return total >= 9 * 60 + 25 && total <= 16 * 60 + 10;
 }

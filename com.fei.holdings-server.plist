@@ -2,45 +2,40 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>Label</key>
-    <string>com.fei.holdings-server</string>
-
-    <key>ProgramArguments</key>
-    <array>
-        <string>/opt/homebrew/bin/bun</string>
-        <string>/Users/fei/holdings-analysis/server/server.ts</string>
-    </array>
-
-    <key>WorkingDirectory</key>
-    <string>/Users/fei/holdings-analysis/server</string>
-
-    <key>EnvironmentVariables</key>
-    <dict>
-        <key>HOME</key>
-        <string>/Users/fei</string>
-        <key>PATH</key>
-        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
-        <key>NODE_ENV</key>
-        <string>production</string>
-        <key>PORT</key>
-        <string>9123</string>
-        <key>HOLDINGS_DB_PATH</key>
-        <string>/Users/fei/holdings-analysis/holdings.db</string>
-    </dict>
-
-    <key>RunAtLoad</key>
-    <true/>
-
-    <key>KeepAlive</key>
-    <true/>
-
-    <key>ThrottleInterval</key>
-    <integer>10</integer>
-
-    <key>StandardOutPath</key>
-    <string>/Users/fei/holdings-analysis/server/holdings-server.launchd.out.log</string>
-
-    <key>StandardErrorPath</key>
-    <string>/Users/fei/holdings-analysis/server/holdings-server.launchd.err.log</string>
+	<key>Label</key>
+	<string>com.fei.holdings-server</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>for candidate in "${BUN_BIN:-}" "$(command -v bun 2&gt;/dev/null)" /opt/zerobrew/bin/bun /opt/homebrew/bin/bun "$HOME/.bun/bin/bun"; do if [ -n "$candidate" ] &amp;&amp; [ -x "$candidate" ]; then exec "$candidate" "$1"; fi; done; echo "未找到 Bun，请设置 BUN_BIN" &gt;&amp;2; exit 127</string>
+		<string>holdings-server</string>
+		<string>/Users/fei/holdings-analysis/server/launcher.ts</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>/Users/fei/holdings-analysis/server</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>/Users/fei</string>
+		<key>PATH</key>
+		<string>/opt/zerobrew/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+		<key>NODE_ENV</key>
+		<string>production</string>
+		<key>PORT</key>
+		<string>9123</string>
+		<key>HOLDINGS_DB_PATH</key>
+		<string>/Users/fei/holdings-analysis/holdings.db</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+	<key>StandardOutPath</key>
+	<string>/dev/null</string>
+	<key>StandardErrorPath</key>
+	<string>/dev/null</string>
 </dict>
 </plist>

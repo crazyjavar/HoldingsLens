@@ -1,3 +1,4 @@
+import { marketSession } from '../calendar.js';
 import { Hono } from 'hono';
 import { db, beijingParts, isTradingHours, getFxRate, getFxDate } from '../db.js';
 import { refreshHoldings, getLastRefreshTime } from '../refresh.js';
@@ -149,6 +150,7 @@ commonApi.get('/status', (c) => {
     lastRefresh: getLastRefreshTime(),
     totalDays: n,
     tradingHours: isTradingHours(),
+    calendarKnown: marketSession('CN').known && marketSession('HK').known,
   });
 });
 

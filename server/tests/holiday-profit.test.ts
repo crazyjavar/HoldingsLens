@@ -13,7 +13,11 @@ test('港股休市、A股开市时，即使 force=true 刷新，今日收益也�
   const child = Bun.spawn([process.execPath, '--eval', `
     import assert from 'node:assert/strict';
     const fakeTime = new Date('2026-10-19T06:00:00.000Z').getTime();
-    Date.now = () => fakeTime;
+    const RealDate = Date;
+    globalThis.Date = class extends RealDate {
+      constructor(...args) { super(...(args.length ? args : [fakeTime])); }
+      static now() { return fakeTime; }
+    };
 
     const { db } = await import('./db.js');
     const { refreshHoldings } = await import('./refresh.js');

@@ -2,14 +2,15 @@
  * notifier.ts — 收盘收益定时推送与系统通知模块
  * 
  * 功能：
- *   1. 每天工作日（周一至周五）下午 16:10 自动触发收盘终盘结算并推送今日收益；
+ *   1. 根据两市交易日及半日市收盘窗口自动结算并推送今日收益；
  *   2. 发送 macOS 系统原生桌面通知弹窗（带提示音）；
  *   3. 可选支持 Webhook / Bark 手机推送（通过环境变量配置）；
  *   4. 持久化记录 last_push_date 到 SQLite app_metadata，防止重复推送并具备重启自愈能力。
  */
 
+import { closingWindow } from './calendar.js';
 import { execFile } from 'node:child_process';
-import { db, beijingParts, beijingDate } from './db.js';
+import { db, beijingDate } from './db.js';
 import { refreshHoldings } from './refresh.js';
 import type { DailySummary, HoldingRow, SumRow, AppMetadata } from './types.js';
 
@@ -220,31 +221,26 @@ function markPushedToday(dateStr: string): void {
 }
 
 /**
- * 启动工作日下午 16:10 收盘定时调度器
+ * 启动按交易日历收盘窗口触发的定时调度器
  * 每 30 秒进行一次轻量级北京时间时钟扫描
  */
 export function startClosingNotifier(): void {
-  console.log('[notifier] ⏰ 收盘收益定时推送守护器已启动 (工作日 16:10 自动触发)');
+  console.log('[notifier] ⏰ 收盘收益推送守护器已启动（按交易日历收盘窗口触发）');
 
+  let sending = false;
   setInterval(async () => {
-    const bj = beijingParts();
-    // 0=周日, 6=周六
-    const isWeekday = bj.day >= 1 && bj.day <= 5;
-    if (!isWeekday) return;
-
-    // 工作日下午 16:10 触发（在 16:10 ~ 16:20 窗口内检查）
-    const totalMinutes = bj.hours * 60 + bj.minutes;
-    const isTargetTime = totalMinutes >= 16 * 60 + 10 && totalMinutes <= 16 * 60 + 20;
-
-    if (!isTargetTime) return;
+    if (sending || !closingWindow()) return;
 
     const today = beijingDate();
     if (hasPushedToday(today)) return;
 
-    // 标记已推送，防止并发或下个 30 秒重复触发
-    markPushedToday(today);
-    console.log(`[notifier] 🔔 工作日收盘时间到达 (16:10)，触发今日 (${today}) 收益推送！`);
-
-    await sendClosingNotification({ forceRefresh: true });
+    sending = true;
+    try {
+      const result = await sendClosingNotification({ forceRefresh: true });
+      // 失败保留窗口内重试机会；进程内锁阻止并发发送。
+      if (result.ok) markPushedToday(today);
+    } finally {
+      sending = false;
+    }
   }, 30 * 1000);
 }

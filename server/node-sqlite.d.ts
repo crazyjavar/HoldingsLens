@@ -21,7 +21,7 @@ declare module 'node:sqlite' {
   }
 
   export class DatabaseSync {
-    constructor(path: string);
+    constructor(path: string, options?: { readOnly?: boolean });
     /** 执行一条或多条 SQL 语句（不返回结果） */
     exec(sql: string): void;
     /** 编译 SQL 语句为可复用的 Prepared Statement */

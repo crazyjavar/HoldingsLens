@@ -10,7 +10,9 @@
     "build": "bun --bun tsc -p tsconfig.build.json",
     "start:prod": "bun dist/server.js",
     "typecheck": "bun --bun tsc --noEmit",
-    "test": "bun test tests"
+    "test": "bun run build && bun test tests && python3 -m unittest discover -s tests -p '*_test.py'",
+    "calibrate": "bun scripts/recalibrate_hk_costs.ts",
+    "backup": "python3 scripts/maintenance.py backup --output ../backups/manual-$(date +%Y%m%d-%H%M%S).db"
   },
   "dependencies": {
     "@hono/bun": "^1.0.0",

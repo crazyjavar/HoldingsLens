@@ -1,3 +1,4 @@
+import { marketSession } from './calendar.js';
 import { db, getFxRate, refreshFxRate, toSymbol, beijingParts, beijingDate } from './db.js';
 import { fetchPrices, sinaSymbol } from './fetcher.js';
 import type { BaseHolding, QuoteResult, RefreshResult, HoldingSnapshotRow, WatchlistItem } from './types.js';
@@ -18,6 +19,11 @@ export async function refreshHoldings(options: { force?: boolean } = {}): Promis
     console.log('[refresh] 周末不开盘，跳过行情抓取');
     return { skipped: true, reason: 'weekend' };
   }
+
+  const cnSession = marketSession('CN');
+  const hkSession = marketSession('HK');
+  // force 仅强制重算开市日，不能在已知两市休市日制造历史快照。
+  if (!cnSession.open && !hkSession.open) return { skipped: true, reason: 'holiday' };
 
   if (refreshLock) {
     console.log('[refresh] 上一次抓取仍在进行，跳过');
@@ -42,16 +48,16 @@ export async function refreshHoldings(options: { force?: boolean } = {}): Promis
     const cnWlSymbols = wlRows.filter(r => !r.code.endsWith('.HK')).map(r => sinaSymbol(r.code));
 
     // 港股所有标的（持仓 + 自选）
-    const hkSymbols = [...new Set([
+    const hkSymbols = hkSession.open ? [...new Set([
       ...hkHoldings.map(h => toSymbol(h.code)),
       ...hkWlSymbols,
-    ])];
+    ])] : [];
 
     // A 股探针标的（优先使用持仓中的 A 股，另外加上证指数 sh000001 作为权威参考）
-    const cnProbeSymbols = [
+    const cnProbeSymbols = cnSession.open ? [
       'sh000001',
       ...(cnHoldings.length > 0 ? [toSymbol(cnHoldings[0].code)] : []),
-    ];
+    ] : [];
 
     // 第一步：并发拉取汇率、港股全量行情以及 A 股探针行情
     // 港股 + A 股探针走腾讯接口，耗时极短（<100ms），不涉及休市基金，极其稳定
@@ -63,9 +69,9 @@ export async function refreshHoldings(options: { force?: boolean } = {}): Promis
 
     // 判定港股与 A 股开市状态
     // 港股开市：港股标的中有任意一个的 lastTradeDate === today
-    const isHkOpen = hkSymbols.some(s => probeQuotes[s]?.lastTradeDate === today);
+    const isHkOpen = hkSession.open && hkSymbols.some(s => probeQuotes[s]?.lastTradeDate === today);
     // A 股开市：A 股探针标的中任意一个的 lastTradeDate === today
-    const isCnOpen = cnProbeSymbols.some(s => probeQuotes[s]?.lastTradeDate === today);
+    const isCnOpen = cnSession.open && cnProbeSymbols.some(s => probeQuotes[s]?.lastTradeDate === today);
 
     console.log(`[refresh] 市场开市状态探测: 港股开市=${isHkOpen}, A股开市=${isCnOpen} (今日: ${today})`);
 

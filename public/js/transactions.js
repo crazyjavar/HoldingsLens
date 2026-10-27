@@ -1,9 +1,11 @@
 // ── 持仓管理与交易记录 ──────────────────────────────────────
+import { invalidateTransactionDetails } from './transaction-cache.js';
 import { state } from './state.js';
 import { toNum, formatDayPercent, moneyFormatter, escapeHtml } from './utils.js';
 import { loadLatest } from './rendering.js';
 
 let mgmtHoldingsList = [];  // 所有持仓加载后存入，供汇率提示用
+let cachedTransactions = [];
 let cachedFxRateFE   = 0.9148; // 前端缓存汇率
 
 export async function loadMgmt() {
@@ -30,20 +32,31 @@ async function loadAllTx() {
   const resp = await fetch('/api/transactions?limit=50');
   if (!resp.ok) return;
   const data = await resp.json();
-  renderTxList(data.transactions || []);
+  cachedTransactions = data.transactions || [];
+  renderTxList(cachedTransactions);
+}
+
+export function reRenderTransactions() {
+  syncTransactionPrivacy();
+  renderTxList(cachedTransactions);
 }
 
 function renderTxList(list) {
   const tbody = document.getElementById('txTableBody');
   const empty = document.getElementById('txEmpty');
+  if (state.hideValues) {
+    tbody.innerHTML = '<tr><td colspan="9">隐私模式已隐藏交易明细</td></tr>';
+    empty.hidden = true;
+    return;
+  }
   if (!list.length) { tbody.innerHTML = ''; empty.hidden = false; return; }
   empty.hidden = true;
   const nameMap = Object.fromEntries(mgmtHoldingsList.map(h => [h.code, h.name]));
   tbody.innerHTML = list.map(tx => {
     const cls     = tx.type === 'buy' ? 'tx-buy' : 'tx-sell';
-    const label   = tx.type === 'buy' ? '买入' : '卖出';
+    const label   = tx.type === 'buy' ? '买入' : tx.type === 'dividend' ? '分红' : '卖出';
     const priceStr = tx.price.toFixed(4);
-    const isInit  = tx.note === '初始持仓';
+    const isInit  = tx.is_initial === 1;
     
     // 查找该股票的今日涨跌
     const holding = state.holdings.find(h => h.code === tx.code);
@@ -84,13 +97,37 @@ export async function undoTx(btn) {
     const resp = await fetch(`/api/transactions/${id}`, { method: 'DELETE' });
     const data = await resp.json();
     if (!resp.ok) { alert(data.error || '撤销失败'); btn.disabled = false; return; }
+    invalidateTransactionDetails();
     await Promise.all([loadMgmt(), loadLatest(false, true)]);
   } catch (e) { alert('网络错误'); btn.disabled = false; }
 }
 window.undoTx = undoTx;
 
+// 隐私开启时将草稿移到模块内存，并清空输入 DOM；恢复显示时还原。
+let hiddenTransactionDraft = null;
+let submitInProgress = false;
+function syncTransactionPrivacy() {
+  const ids = ['mgmtQty', 'mgmtAmt', 'mgmtNote'];
+  if (state.hideValues) {
+    if (!hiddenTransactionDraft) hiddenTransactionDraft = Object.fromEntries(ids.map(id => [id, document.getElementById(id).value]));
+    ids.forEach(id => { const el = document.getElementById(id); el.value = ''; el.disabled = true; });
+    document.getElementById('mgmtHint').textContent = '';
+    document.getElementById('mgmtErr').textContent = '';
+  } else {
+    ids.forEach(id => {
+      const el = document.getElementById(id);
+      el.disabled = false;
+      if (hiddenTransactionDraft) el.value = hiddenTransactionDraft[id];
+    });
+    hiddenTransactionDraft = null;
+    updateMgmtHint();
+  }
+  document.getElementById('mgmtSubmit').disabled = state.hideValues || submitInProgress;
+}
+
 // 实时换算提示
 function updateMgmtHint() {
+  if (state.hideValues) { document.getElementById('mgmtHint').textContent = ''; return; }
   const code = document.getElementById('mgmtCode').value;
   const qty  = parseFloat(document.getElementById('mgmtQty').value);
   const amt  = parseFloat(document.getElementById('mgmtAmt').value);
@@ -113,6 +150,7 @@ document.getElementById('mgmtDate').value = new Date().toLocaleDateString('en-CA
 
 // 提交交易
 document.getElementById('mgmtSubmit').addEventListener('click', async () => {
+  if (state.hideValues || submitInProgress) return;
   const code = document.getElementById('mgmtCode').value;
   const type = document.getElementById('mgmtType').value;
   const date = document.getElementById('mgmtDate').value;
@@ -126,6 +164,7 @@ document.getElementById('mgmtSubmit').addEventListener('click', async () => {
   if (!date) { errEl.textContent = '请选择交易日期'; return; }
   if (!(Number(qty) > 0)) { errEl.textContent = '股数必须大于 0'; return; }
   if (!(Number(amt) > 0)) { errEl.textContent = '金额必须大于 0'; return; }
+  submitInProgress = true;
   btn.disabled = true; btn.textContent = '提交中...';
   try {
     const resp = await fetch('/api/transactions', {
@@ -134,17 +173,20 @@ document.getElementById('mgmtSubmit').addEventListener('click', async () => {
       body: JSON.stringify({ code, type, trade_date: date, quantity: Number(qty), amount_cny: Number(amt), note }),
     });
     const data = await resp.json();
-    if (!resp.ok) { errEl.textContent = data.error || '提交失败'; return; }
-    // 清空输入
+    if (!resp.ok) { if (!state.hideValues) errEl.textContent = data.error || '提交失败'; return; }
+    // 清空输入及隐私切换期间保存的已提交草稿
+    hiddenTransactionDraft = null;
     document.getElementById('mgmtQty').value  = '';
     document.getElementById('mgmtAmt').value  = '';
     document.getElementById('mgmtNote').value = '';
     document.getElementById('mgmtHint').textContent = '';
     // 刷新持仓 + 交易记录
+    invalidateTransactionDetails();
     await Promise.all([loadMgmt(), loadLatest(false, true)]);
   } catch (e) {
-    errEl.textContent = '网络错误';
+    if (!state.hideValues) errEl.textContent = '网络错误';
   } finally {
-    btn.disabled = false; btn.textContent = '✓ 确认记录';
+    submitInProgress = false;
+    btn.disabled = state.hideValues; btn.textContent = '✓ 确认记录';
   }
 });

@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { replayCost } from '../cost.js';
 import { db, getFxRate, refreshFxRate, toSymbol } from '../db.js';
 import { fetchPriceWithName } from '../fetcher.js';
 import type { BaseHolding, OpeningHolding, Transaction, CountRow } from '../types.js';
@@ -130,40 +131,10 @@ transactions.post('/', async (c) => {
 function replayHolding(code: string): void {
   const opening = db.prepare<OpeningHolding>('SELECT cost, quantity FROM opening_holdings WHERE code = ?').get(code);
   if (!opening) throw new Error(`${code} 缺少期初持仓记录`);
-  let cost     = opening.cost;
-  let quantity = opening.quantity;
-
-  const isHK = code.endsWith('.HK');
-
-  // 按交易日期升序回放所有交易
   const txList = db.prepare<Transaction>(
-    'SELECT * FROM transactions WHERE code = ? ORDER BY trade_date ASC, created_at ASC'
+    'SELECT * FROM transactions WHERE code = ? ORDER BY trade_date ASC, created_at ASC, id ASC'
   ).all(code);
-
-  for (const tx of txList) {
-    const txQty   = tx.quantity;
-    const txPrice = tx.price;
-    if (tx.type === 'buy') {
-      const newQty  = quantity + txQty;
-      if (isHK) {
-        // 港股：加权平均每股人民币成本
-        // 真实买入金额：优先使用当时券商结算扣款的 amount_cny；若没有则回退为 price * quantity * fx_rate
-        const buyAmountCny = tx.amount_cny > 0 ? tx.amount_cny : (txPrice * txQty * (tx.fx_rate || 1.0));
-        cost = newQty > 0 ? (cost * quantity + buyAmountCny) / newQty : cost;
-      } else {
-        // A 股/基金：人民币加权
-        cost = newQty > 0 ? (cost * quantity + txPrice * txQty) / newQty : cost;
-      }
-      quantity = newQty;
-    } else if (tx.type === 'sell') {
-      // 卖出：数量减少，每股成本保持不变
-      quantity = Math.max(0, quantity - txQty);
-    } else if (tx.type === 'dividend') {
-      // 现金分红：冲减持仓人民币成本本金（数量不变）
-      const divCny = tx.amount_cny || 0;
-      cost = quantity > 0 ? Math.max(0, (cost * quantity - divCny) / quantity) : cost;
-    }
-  }
+  const { cost, quantity } = replayCost(opening, txList, code.endsWith('.HK'));
 
   db.prepare(`
     UPDATE base_holdings SET cost = ?, quantity = ?, updated_at = ? WHERE code = ?
@@ -229,7 +200,7 @@ transactions.delete('/:id', (c) => {
   const id = parseInt(c.req.param('id'), 10);
   const tx = db.prepare<Transaction>('SELECT * FROM transactions WHERE id = ?').get(id);
   if (!tx) return c.json({ error: `交易记录 #${id} 不存在` }, 404);
-  if (tx.note === '初始持仓') return c.json({ error: '初始持仓记录不可撤销，请通过调整持仓操作修改' }, 400);
+  if (tx.is_initial === 1) return c.json({ error: '初始持仓记录不可撤销，请通过调整持仓操作修改' }, 400);
 
   const code = tx.code;
   db.exec('BEGIN');
