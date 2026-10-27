@@ -38,3 +38,8 @@ holdings.db
 *.backup*
 holdings.db*
 worktree-*/
+
+# Generated TypeScript output and local maintenance artifacts
+server/dist/
+backups/
+archives/
