@@ -70,11 +70,29 @@ function renderIncomeCalendar(history) {
   }
 }
 
+function calendarCellLabel(value, isAmt, compact) {
+  if (isAmt && state.hideValues) return '****';
+  if (!isAmt) {
+    const num = Number(value) || 0;
+    const sign = num >= 0 ? '+' : '';
+    return `${sign}${num.toFixed(compact ? 1 : 2)}%`;
+  }
+  if (!compact) return historyValueDisplay(value, true);
+  const num = toNum(value);
+  const abs = Math.abs(num);
+  const sign = num >= 0 ? '+' : '-';
+  if (abs >= 10000) return `${sign}${(abs / 10000).toFixed(1)}万`;
+  if (abs >= 1000) return `${sign}${(abs / 1000).toFixed(1)}k`;
+  return `${sign}${Math.round(abs)}`;
+}
+
 function renderDayHeatmap(chart, rows, isAmt, summary) {
   const latestDate = rows.at(-1)?.date || '';
   const firstDate = rows[0]?.date || latestDate;
-  // 默认滚动 12 个月；若总数据不足 12 个月，则从最早有数据的日期开始，避免大量空白格子。
-  const idealStart = latestDate ? addCalendarDays(latestDate, -364) : firstDate;
+  // 根据容器宽度动态限制周数，保证每个日历格子有足够宽度直接展示金额或收益率。
+  const domWidth = chart.getDom()?.clientWidth || 800;
+  const maxWeeks = Math.max(5, Math.floor(Math.max(240, domWidth - 64) / 42));
+  const idealStart = latestDate ? addCalendarDays(latestDate, -(maxWeeks * 7 - 1)) : firstDate;
   const startDate = firstDate > idealStart ? firstDate : idealStart;
   const endDate = latestDate;
   const windowRows = rows.filter(row => row.date >= startDate && row.date <= endDate);
@@ -117,7 +135,7 @@ function renderDayHeatmap(chart, rows, isAmt, summary) {
       left: 44,
       right: 20,
       bottom: 10,
-      cellSize: ['auto', 14],
+      cellSize: ['auto', 28],
       range: startDate && endDate ? [startDate, endDate] : latestDate,
       itemStyle: {
         color: 'rgba(15, 23, 42, 0.6)',
@@ -134,7 +152,16 @@ function renderDayHeatmap(chart, rows, isAmt, summary) {
       type: 'heatmap',
       coordinateSystem: 'calendar',
       data: data,
-      itemStyle: { borderRadius: 2 }
+      itemStyle: { borderRadius: 2 },
+      label: {
+        show: true,
+        color: '#f8fafc',
+        fontSize: 10,
+        fontWeight: 500,
+        textBorderColor: 'rgba(15, 23, 42, 0.75)',
+        textBorderWidth: 2,
+        formatter: params => calendarCellLabel(params.data[1], isAmt, true)
+      }
     }
   }, { notMerge: calendarCoordinateSystem !== 'calendar' });
   calendarCoordinateSystem = 'calendar';
@@ -220,13 +247,13 @@ function renderPeriodHeatmap(chart, rows, isAmt, granularity, summary) {
         borderWidth: 1
       },
       label: {
-        show: points.length <= 24,
-        color: '#e2e8f0',
-        fontSize: 11,
-        formatter: params => {
-          if (isAmt && state.hideValues) return '****';
-          return historyValueDisplay(params.data[2], isAmt);
-        }
+        show: true,
+        color: '#f8fafc',
+        fontSize: points.length > 16 ? 10 : 11,
+        fontWeight: 500,
+        textBorderColor: 'rgba(15, 23, 42, 0.75)',
+        textBorderWidth: 2,
+        formatter: params => calendarCellLabel(params.data[2], isAmt, points.length > 16)
       }
     }
   }, { notMerge: calendarCoordinateSystem !== 'cartesian2d' });
