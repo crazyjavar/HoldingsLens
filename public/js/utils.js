@@ -1,5 +1,6 @@
 // ── 格式化工具 ─────────────────────────────────────────
 import { state } from './state.js';
+import dayjs from './vendor/dayjs.js';
 
 export const numberFormatter = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 });
 const rawMoneyFormatter = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY', minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -72,29 +73,14 @@ export function classify(name, code) {
   return '其他';
 }
 
-// ── 历史日期工具（收益日历只处理 YYYY-MM-DD）─────────────────
+// ── 历史日期工具（基于 dayjs + utc 插件，收益日历只处理 YYYY-MM-DD）──
 // 统一使用 UTC 日历坐标，避免浏览器所在时区将东八区零点解析成前一天。
-export function ymdToUtcDate(dateText) {
-  const [year, month, day] = String(dateText).split('-').map(Number);
-  return new Date(Date.UTC(year, month - 1, day));
-}
-
-export function utcDateToYmd(date) {
-  return [
-    date.getUTCFullYear(),
-    String(date.getUTCMonth() + 1).padStart(2, '0'),
-    String(date.getUTCDate()).padStart(2, '0'),
-  ].join('-');
-}
-
 export function addCalendarDays(dateText, days) {
-  const date = ymdToUtcDate(dateText);
-  date.setUTCDate(date.getUTCDate() + days);
-  return utcDateToYmd(date);
+  return dayjs.utc(dateText).add(days, 'day').format('YYYY-MM-DD');
 }
 
 export function mondayIndex(dateText) {
-  return (ymdToUtcDate(dateText).getUTCDay() + 6) % 7;
+  return (dayjs.utc(dateText).day() + 6) % 7;
 }
 
 export function weekStartKey(dateText) {
@@ -102,8 +88,11 @@ export function weekStartKey(dateText) {
 }
 
 export function monthEndKey(monthKey) {
-  const [year, month] = monthKey.split('-').map(Number);
-  return utcDateToYmd(new Date(Date.UTC(year, month, 0)));
+  return dayjs.utc(`${monthKey}-01`).endOf('month').format('YYYY-MM-DD');
+}
+
+export function beijingTodayYmd() {
+  return dayjs().utcOffset(8).format('YYYY-MM-DD');
 }
 
 export function historyValueDisplay(value, isAmt) {

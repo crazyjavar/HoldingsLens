@@ -1,4 +1,6 @@
 /** 独立缓存：合并并发请求，刷新失败保留有效值，辅助数据支持后台刷新。 */
+import { nowMs } from './calendar.js';
+
 export function createCachedResource<T>(name: string, load: () => Promise<T>, fallback: T) {
   let value = fallback;
   let hasValue = false;
@@ -8,19 +10,19 @@ export function createCachedResource<T>(name: string, load: () => Promise<T>, fa
   let pending: Promise<T> | null = null;
 
   return async (ttl: number, key: string, waitForFresh = false): Promise<T> => {
-    const now = Date.now();
+    const now = nowMs();
     if (hasValue && valueKey === key && now - fetchedAt < ttl) return value;
     if (!pending && now >= retryAt) {
       pending = Promise.resolve().then(load).then(result => {
         value = result;
         hasValue = true;
         valueKey = key;
-        fetchedAt = Date.now();
+        fetchedAt = nowMs();
         retryAt = 0;
         return value;
       }).catch((err: unknown) => {
         // 失败不更新成功时间，短暂退避避免每次请求都重试失败的数据源。
-        retryAt = Date.now() + 30_000;
+        retryAt = nowMs() + 30_000;
         console.warn(`[${name}] 抓取失败，保留最近有效缓存: ${(err as Error).message}`);
         return value;
       }).finally(() => { pending = null; });

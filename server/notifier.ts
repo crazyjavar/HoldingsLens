@@ -8,7 +8,7 @@
  *   4. 持久化记录 last_push_date 到 SQLite app_metadata，防止重复推送并具备重启自愈能力。
  */
 
-import { closingWindow } from './calendar.js';
+import { closingWindow, nowIso } from './calendar.js';
 import { execFile } from 'node:child_process';
 import { db, beijingDate } from './db.js';
 import { refreshHoldings } from './refresh.js';
@@ -178,10 +178,10 @@ export async function sendClosingNotification(options: { forceRefresh?: boolean 
   const { forceRefresh = true } = options;
 
   try {
-    // 1. 如果需要，强制刷新一次最新终盘行情并写库
+    // 1. 如果需要，强制刷新一次最新终盘行情并写库（fresh: true 确保拿到收盘后最新数据）
     if (forceRefresh) {
       console.log('[notifier] 开始执行收盘终盘行情拉取与快照更新...');
-      await refreshHoldings({ force: true });
+      await refreshHoldings({ force: true, fresh: true });
     }
 
     // 2. 获取汇总数据
@@ -213,7 +213,7 @@ function hasPushedToday(dateStr: string): boolean {
 
 /** 记录今日已推送标记 */
 function markPushedToday(dateStr: string): void {
-  const now = new Date().toISOString();
+  const now = nowIso();
   db.prepare(`
     INSERT INTO app_metadata (key, value, updated_at) VALUES ('last_closing_push_date', ?, ?)
     ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at

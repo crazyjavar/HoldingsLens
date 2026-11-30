@@ -198,3 +198,91 @@ test('隐私：从周报切到日视图后清空隐藏节点中的旧金额', ()
   assert.equal(element('weeklyReportValue').textContent, '');
   assert.equal(element('weeklyReportRate').textContent, '');
 });
+
+test('智能轮询：后台暂停、回前台补检、无新数据时跳过拉取、休市放慢间隔', async () => {
+  // @ts-expect-error 纯前端 ESM 模块无 .d.ts 声明
+  const { createSmartPoller } = await import('../../public/js/poller.js');
+  let statusPayload = { lastRefresh: '2026-11-30T02:00:00.000Z', tradingHours: true };
+  let dataChangedCalls = 0;
+  let indicesCalls = 0;
+  const scheduledDelays: number[] = [];
+  let activeTimerCallback: (() => void) | null = null;
+  let clearedCount = 0;
+  const listeners = new Map<string, () => void>();
+  const fakeDoc = {
+    hidden: false,
+    addEventListener: (ev: string, fn: () => void) => listeners.set(ev, fn),
+    removeEventListener: (ev: string) => listeners.delete(ev),
+  };
+
+  const poller = createSmartPoller({
+    fetchStatus: async () => statusPayload,
+    onDataChanged: async () => { dataChangedCalls++; },
+    onIndicesTick: async () => { indicesCalls++; },
+    doc: fakeDoc,
+    setTimer: (fn: () => void, ms: number) => {
+      scheduledDelays.push(ms);
+      activeTimerCallback = fn;
+      return scheduledDelays.length;
+    },
+    clearTimer: () => {
+      clearedCount++;
+      activeTimerCallback = null;
+    },
+    tradingIntervalMs: 60_000,
+    idleIntervalMs: 300_000,
+  });
+
+  await poller.start();
+  assert.deepEqual(scheduledDelays, [60_000]);
+  assert.equal(dataChangedCalls, 0);
+
+  // 1. lastRefresh 没变：交易时段仅刷新指数，不拉持仓/历史/自选
+  await poller.tick();
+  assert.equal(dataChangedCalls, 0);
+  assert.equal(indicesCalls, 1);
+
+  // 2. lastRefresh 变化：触发持仓/历史/自选更新
+  statusPayload = { lastRefresh: '2026-11-30T02:01:00.000Z', tradingHours: true };
+  await poller.tick();
+  assert.equal(dataChangedCalls, 1);
+  assert.equal(indicesCalls, 2);
+
+  // 3. 进入休市且无新数据：跳过持仓和指数，且间隔放慢到 300_000
+  statusPayload = { lastRefresh: '2026-11-30T02:01:00.000Z', tradingHours: false };
+  await poller.tick();
+  assert.equal(dataChangedCalls, 1);
+  assert.equal(indicesCalls, 2);
+  assert.equal(scheduledDelays[scheduledDelays.length - 1], 300_000);
+
+  // 4. 页面切到后台：清除定时器并暂停
+  fakeDoc.hidden = true;
+  listeners.get('visibilitychange')?.();
+  assert.ok(clearedCount > 0);
+  assert.equal(activeTimerCallback, null);
+
+  // 5. 切回前台且有新数据：立即补检并触发更新
+  fakeDoc.hidden = false;
+  statusPayload = { lastRefresh: '2026-11-30T05:00:00.000Z', tradingHours: true };
+  listeners.get('visibilitychange')?.();
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(dataChangedCalls, 2);
+  assert.equal(indicesCalls, 3);
+  assert.equal(scheduledDelays[scheduledDelays.length - 1], 60_000);
+
+  poller.stop();
+});
+
+test('前端 dayjs 日期工具：跨月/闰年加减天数、周一偏移、月末与北京时间今日', async () => {
+  // @ts-expect-error 纯前端 ESM 模块无 .d.ts 声明
+  const { addCalendarDays, mondayIndex, weekStartKey, monthEndKey, beijingTodayYmd } = await import('../../public/js/utils.js');
+  assert.equal(addCalendarDays('2026-02-28', 1), '2026-03-01');
+  assert.equal(addCalendarDays('2024-02-28', 1), '2024-02-29'); // 闰年
+  assert.equal(addCalendarDays('2026-01-01', -1), '2025-12-31');
+  assert.equal(mondayIndex('2026-11-30'), 0); // 周一
+  assert.equal(mondayIndex('2026-11-29'), 6); // 周日
+  assert.equal(weekStartKey('2026-11-29'), '2026-11-23');
+  assert.equal(monthEndKey('2026-02'), '2026-02-28');
+  assert.equal(monthEndKey('2024-02'), '2024-02-29');
+  assert.match(beijingTodayYmd(), /^\d{4}-\d{2}-\d{2}$/);
+});

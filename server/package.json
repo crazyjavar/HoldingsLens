@@ -8,6 +8,7 @@
     "start": "bun server.ts",
     "dev": "bun --watch server.ts",
     "build": "bun --bun tsc -p tsconfig.build.json",
+    "build:vendor": "bun scripts/build_vendor.ts",
     "start:prod": "bun dist/server.js",
     "typecheck": "bun --bun tsc --noEmit",
     "test": "bun run build && bun test tests && python3 -m unittest discover -s tests -p '*_test.py'",
@@ -16,6 +17,7 @@
   },
   "dependencies": {
     "@hono/bun": "^1.0.0",
+    "dayjs": "^1.11.23",
     "hono": "^4.13.9"
   },
   "devDependencies": {

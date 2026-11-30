@@ -1,4 +1,4 @@
-import { marketSession } from '../calendar.js';
+import { marketSession, dayjs, beijingDate } from '../calendar.js';
 import { Hono } from 'hono';
 import { db, beijingParts, isTradingHours, getFxRate, getFxDate } from '../db.js';
 import { refreshHoldings, getLastRefreshTime } from '../refresh.js';
@@ -61,12 +61,10 @@ holdings.get('/latest', (c) => {
   const monthPnlRate = monthPnlRateVal.toFixed(2) + '%';
 
   // ── 计算最新数据所在自然周的盈亏（周一至最新交易日）──
-  const latestDay = new Date(`${date}T00:00:00Z`);
-  const latestWeekday = latestDay.getUTCDay();
-  const daysFromMonday = latestWeekday === 0 ? 6 : latestWeekday - 1;
-  const weekStartDate = new Date(latestDay);
-  weekStartDate.setUTCDate(latestDay.getUTCDate() - daysFromMonday);
-  const weekStart = weekStartDate.toISOString().slice(0, 10);
+  const latestDay = dayjs.utc(date);
+  const latestWeekday = latestDay.day();
+  const daysFromMonday = (latestWeekday + 6) % 7;
+  const weekStart = latestDay.subtract(daysFromMonday, 'day').format('YYYY-MM-DD');
 
   const weekPnlRow = db.prepare<{ week_pnl: number | null }>(`
     SELECT SUM(total_day_pnl) AS week_pnl
@@ -90,8 +88,7 @@ holdings.get('/latest', (c) => {
 
   // 周战报只在当周周五收盘后及紧随的周末开放，避免旧数据误触发。
   const nowBj = beijingParts();
-  const todayBj = Date.UTC(nowBj.year, nowBj.month - 1, nowBj.date);
-  const daysSinceLatest = Math.round((todayBj - latestDay.getTime()) / 86400000);
+  const daysSinceLatest = dayjs.utc(beijingDate()).diff(latestDay, 'day');
   const afterFridayClose = nowBj.hours * 60 + nowBj.minutes >= 15 * 60 + 5;
   const weekReportReady = latestWeekday === 5 && daysSinceLatest >= 0 && daysSinceLatest <= 2
     && (daysSinceLatest > 0 || afterFridayClose);

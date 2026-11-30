@@ -12,7 +12,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import { ROOT, DB_PATH } from './paths.js';
 export { ROOT, DB_PATH } from './paths.js';
-export { beijingParts, beijingDate, isTradingHours } from './calendar.js';
+import { beijingDate, nowIso, nowMs } from './calendar.js';
+export { dayjs, beijingDayjs, beijingParts, beijingDate, isTradingHours, nowIso, nowMs } from './calendar.js';
 import { fetchHkdCnyRate, sinaSymbol } from './fetcher.js';
 
 import type { BaseHolding, AppMetadata, FxRateResult, SeedHolding, CountRow } from './types.js';
@@ -151,7 +152,7 @@ export const SEED_HOLDINGS: SeedHolding[] = [
     const insert = db.prepare(
       'INSERT OR IGNORE INTO base_holdings (code, name, cost, quantity, updated_at) VALUES (?, ?, ?, ?, ?)'
     );
-    const now = new Date().toISOString();
+    const now = nowIso();
     db.exec('BEGIN');
     for (const h of SEED_HOLDINGS) insert.run(h.code, h.name, h.cost, h.quantity, now);
     db.exec('COMMIT');
@@ -171,7 +172,7 @@ export const SEED_HOLDINGS: SeedHolding[] = [
       INSERT INTO opening_holdings (code, name, cost, quantity, created_at)
       VALUES (?, ?, ?, ?, ?)
     `);
-    const now = new Date().toISOString();
+    const now = nowIso();
     db.exec('BEGIN');
     try {
       for (const h of bases) {
@@ -192,31 +193,62 @@ export const SEED_HOLDINGS: SeedHolding[] = [
   }
 }
 
-// ── HKD → CNY 参考汇率（远程真实汇率 + SQLite 最近成功值降级）──
+// ── HKD → CNY 参考汇率（远程真实汇率 + SQLite 最近成功值降级 + 进程内按天/小时缓存）──
 const storedFxRate = db.prepare<AppMetadata>("SELECT value FROM app_metadata WHERE key = 'hkd_cny_rate'").get();
 let cachedFxRate: number = Number(storedFxRate?.value) || 0.9148;
 let cachedFxDate: string | null = db.prepare<AppMetadata>("SELECT value FROM app_metadata WHERE key = 'hkd_cny_date'").get()?.value || null;
+let cachedFxFetchedAt = 0;
+let cachedFxFetchedDay: string | null = null;
+let fxRetryAt = 0;
+let pendingFxRefresh: Promise<FxRateResult & { fallback: boolean }> | null = null;
+
+const FX_CACHE_TTL_MS = 60 * 60 * 1000; // 1 小时
+const FX_ERROR_BACKOFF_MS = 5 * 60 * 1000; // 失败退避 5 分钟
 
 export function getFxRate(): number { return cachedFxRate; }
 export function getFxDate(): string | null { return cachedFxDate; }
 
-export async function refreshFxRate(): Promise<FxRateResult & { fallback: boolean }> {
-  try {
-    const result = await fetchHkdCnyRate();
-    cachedFxRate = result.rate;
-    cachedFxDate = result.date;
-    const upsert = db.prepare(`
-      INSERT INTO app_metadata (key, value, updated_at) VALUES (?, ?, ?)
-      ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
-    `);
-    const now = new Date().toISOString();
-    upsert.run('hkd_cny_rate', String(result.rate), now);
-    upsert.run('hkd_cny_date', result.date || '', now);
-    return { ...result, fallback: false };
-  } catch (err: unknown) {
-    console.warn(`[fx] 真实汇率获取失败，使用最近成功值 ${cachedFxRate}: ${(err as Error).message}`);
+export async function refreshFxRate(options: { force?: boolean } = {}): Promise<FxRateResult & { fallback: boolean }> {
+  const { force = false } = options;
+  const now = nowMs();
+  const today = beijingDate();
+
+  // 当天已成功拉取且在 TTL 内，直接命中缓存，避免每次行情刷新都等待外部汇率接口
+  if (!force && cachedFxFetchedAt > 0 && cachedFxFetchedDay === today && now - cachedFxFetchedAt < FX_CACHE_TTL_MS) {
+    return { rate: cachedFxRate, date: cachedFxDate, source: 'cache', fallback: false };
+  }
+  // 失败退避期内直接降级，避免反复卡满 10 秒超时
+  if (!force && now < fxRetryAt) {
     return { rate: cachedFxRate, date: cachedFxDate, source: 'cache', fallback: true };
   }
+  if (pendingFxRefresh) return pendingFxRefresh;
+
+  pendingFxRefresh = (async () => {
+    try {
+      const result = await fetchHkdCnyRate();
+      cachedFxRate = result.rate;
+      cachedFxDate = result.date;
+      cachedFxFetchedAt = nowMs();
+      cachedFxFetchedDay = today;
+      fxRetryAt = 0;
+      const upsert = db.prepare(`
+        INSERT INTO app_metadata (key, value, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
+      `);
+      const ts = nowIso();
+      upsert.run('hkd_cny_rate', String(result.rate), ts);
+      upsert.run('hkd_cny_date', result.date || '', ts);
+      return { ...result, fallback: false };
+    } catch (err: unknown) {
+      fxRetryAt = nowMs() + FX_ERROR_BACKOFF_MS;
+      console.warn(`[fx] 真实汇率获取失败，使用最近成功值 ${cachedFxRate}: ${(err as Error).message}`);
+      return { rate: cachedFxRate, date: cachedFxDate, source: 'cache', fallback: true };
+    } finally {
+      pendingFxRefresh = null;
+    }
+  })();
+
+  return pendingFxRefresh;
 }
 
 /**

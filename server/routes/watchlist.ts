@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { db, beijingDate } from '../db.js';
+import { db, beijingDate, nowIso } from '../db.js';
 import { fetchPriceWithName, sinaSymbol } from '../fetcher.js';
 import type { WatchlistItem, WatchlistPrice, HoldingSnapshotRow } from '../types.js';
 
@@ -178,7 +178,7 @@ watchlist.post('/', async (c) => {
     db.prepare(`
       INSERT INTO watchlist (code, name, added_date, added_price, note, sort_order, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(code, name, today, quote.current, note, sortOrder, new Date().toISOString());
+    `).run(code, name, today, quote.current, note, sortOrder, nowIso());
 
     // 立即写入当日快照
     db.prepare(`

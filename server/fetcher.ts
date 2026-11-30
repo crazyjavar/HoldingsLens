@@ -4,6 +4,7 @@
  * 支持腾讯行情（主）和新浪行情（备用）
  */
 
+import { beijingDate } from './calendar.js';
 import type { QuoteResult, FxRateResult } from './types.js';
 
 // ── 字段索引常量 ──────────────────────────────────────────
@@ -194,14 +195,6 @@ async function fetchFromTencent(symbols: string[]): Promise<Record<string, Quote
 }
 
 /**
- * 北京时间当前日期字符串 YYYY-MM-DD
- */
-function getTodayDate(): string {
-  const t = new Date(Date.now() + 8 * 3600000);
-  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`;
-}
-
-/**
  * 从新浪拉取公募基金实时行情（优先盘中估算 fu，晚间官方 of 自动校正）
  */
 async function fetchFundPricesFromSina(symbols: string[]): Promise<Record<string, QuoteResult>> {
@@ -220,7 +213,7 @@ async function fetchFundPricesFromSina(symbols: string[]): Promise<Record<string
   const buf = await resp.arrayBuffer();
   const body = new TextDecoder('gbk').decode(buf);
 
-  const today = getTodayDate();
+  const today = beijingDate();
   const fuMap = new Map<string, { name?: string; valPrice: number; prevClose: number; date?: string }>();
   const ofMap = new Map<string, { name?: string; current: number; prevClose: number; date?: string }>();
 

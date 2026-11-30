@@ -1,7 +1,7 @@
 // ── 持仓管理与交易记录 ──────────────────────────────────────
 import { invalidateTransactionDetails } from './transaction-cache.js';
 import { state } from './state.js';
-import { toNum, formatDayPercent, moneyFormatter, escapeHtml } from './utils.js';
+import { toNum, formatDayPercent, moneyFormatter, escapeHtml, beijingTodayYmd } from './utils.js';
 import { loadLatest } from './rendering.js';
 
 let mgmtHoldingsList = [];  // 所有持仓加载后存入，供汇率提示用
@@ -146,7 +146,7 @@ function updateMgmtHint() {
 );
 
 // 默认日期 = 今天
-document.getElementById('mgmtDate').value = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
+document.getElementById('mgmtDate').value = beijingTodayYmd();
 
 // 提交交易
 document.getElementById('mgmtSubmit').addEventListener('click', async () => {

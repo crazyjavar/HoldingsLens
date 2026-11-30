@@ -110,3 +110,77 @@ test('港股休市、A股开市时，即使 force=true 刷新，今日收益也�
     rmSync(folder, { recursive: true, force: true });
   }
 }, 10000);
+
+test('未覆盖年份两市休市无今日成交时，即使 force=true 也跳过写入', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'holdings-unknown-holiday-test-'));
+  const testDbPath = join(folder, 'test.db');
+  const serverRoot = fileURLToPath(new URL('..', import.meta.url));
+
+  const child = Bun.spawn([process.execPath, '--eval', `
+    import assert from 'node:assert/strict';
+    // 2028-01-03 为周一（未录入日历），模拟两市休市且行情日期停留在 2027-12-31
+    const fakeTime = new Date('2028-01-03T06:00:00.000Z').getTime();
+    const RealDate = Date;
+    globalThis.Date = class extends RealDate {
+      constructor(...args) { super(...(args.length ? args : [fakeTime])); }
+      static now() { return fakeTime; }
+    };
+
+    const { db } = await import('./db.js');
+    const { refreshHoldings } = await import('./refresh.js');
+
+    db.prepare('DELETE FROM base_holdings').run();
+    db.prepare('DELETE FROM holdings').run();
+    db.prepare('DELETE FROM daily_summary').run();
+
+    db.prepare(\`
+      INSERT INTO base_holdings (code, name, cost, quantity, updated_at) VALUES
+      ('01024.HK', '快手-W', 40.0, 1600, '2027-12-31T16:00:00Z'),
+      ('512170.SH', '医疗ETF', 0.35, 427900, '2027-12-31T16:00:00Z')
+    \`).run();
+
+    globalThis.fetch = async (urlInput) => {
+      const url = String(urlInput);
+      if (url.includes('frankfurter.dev')) {
+        return new Response(JSON.stringify({ rate: 0.90, date: '2027-12-31' }), { status: 200 });
+      }
+      if (url.includes('qt.gtimg.cn')) {
+        let body = '';
+        if (url.includes('hk01024')) {
+          body += 'v_r_hk01024="100~快手-W~01024~29.300~28.580~29.000~1000~0~0~29.300~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~2027/12/31 12:08:24~0";\\n';
+        }
+        if (url.includes('sh000001')) {
+          body += 'v_s_sh000001="1~上证指数~000001~3200.00~3180.00~20.00~1000~2000~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~20271231150000~0";\\n';
+        }
+        if (url.includes('sh512170')) {
+          body += 'v_sh512170="1~医疗ETF~512170~0.328~0.322~0.320~1000~2000~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~0~20271231150000~0";\\n';
+        }
+        return new Response(new TextEncoder().encode(body), { status: 200 });
+      }
+      return new Response('', { status: 404 });
+    };
+
+    const result = await refreshHoldings({ force: true });
+    assert.deepEqual(result, { skipped: true, reason: 'no_market_open' });
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM holdings WHERE date = ?').get('2028-01-03').n, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM daily_summary WHERE date = ?').get('2028-01-03').n, 0);
+    console.log('SUCCESS_UNKNOWN_HOLIDAY_TEST');
+  `], {
+    cwd: serverRoot,
+    env: { ...process.env, HOLDINGS_DB_PATH: testDbPath },
+    stdout: 'pipe', stderr: 'pipe',
+  });
+
+  try {
+    const stdout = await new Response(child.stdout).text();
+    const stderr = await new Response(child.stderr).text();
+    const exitCode = await child.exited;
+    if (exitCode !== 0) {
+      throw new Error(`子进程退出码 ${exitCode}: ${stderr}\nstdout: ${stdout}`);
+    }
+    assert.ok(stdout.includes('SUCCESS_UNKNOWN_HOLIDAY_TEST'), '测试未正常输出 SUCCESS 标志');
+  } finally {
+    child.kill();
+    rmSync(folder, { recursive: true, force: true });
+  }
+}, 10000);

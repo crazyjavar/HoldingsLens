@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { replayCost } from '../cost.js';
-import { db, getFxRate, refreshFxRate, toSymbol } from '../db.js';
+import { db, getFxRate, refreshFxRate, toSymbol, nowIso } from '../db.js';
 import { fetchPriceWithName } from '../fetcher.js';
 import type { BaseHolding, OpeningHolding, Transaction, CountRow } from '../types.js';
 
@@ -85,7 +85,7 @@ transactions.post('/', async (c) => {
   // 新增流水、创建新标的、回放持仓必须全部成功或全部回滚
   db.exec('BEGIN');
   try {
-    const now = new Date().toISOString();
+    const now = nowIso();
     if (isNewHolding && bh) {
       db.prepare(`
         INSERT INTO opening_holdings (code, name, cost, quantity, created_at)
@@ -138,7 +138,7 @@ function replayHolding(code: string): void {
 
   db.prepare(`
     UPDATE base_holdings SET cost = ?, quantity = ?, updated_at = ? WHERE code = ?
-  `).run(cost, quantity, new Date().toISOString(), code);
+  `).run(cost, quantity, nowIso(), code);
 }
 
 /**

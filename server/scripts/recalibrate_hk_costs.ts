@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { DB_PATH, ROOT } from '../paths.js';
+import { nowIso, nowMs } from '../calendar.js';
 import { replayCost } from '../cost.js';
 import type { Transaction } from '../types.js';
 
@@ -53,11 +54,11 @@ export function recalibrate(dbPath: string, apply = false, backupDir = resolve(R
     let backup: string | null = null;
     if (apply) {
       mkdirSync(backupDir, { recursive: true });
-      backup = resolve(backupDir, `before-recalibrate-${Date.now()}.db`);
+      backup = resolve(backupDir, `before-recalibrate-${nowMs()}.db`);
       // 写事务尚无改动，独立只读连接备份的是同一份提交状态。
       execFileSync('/usr/bin/python3', [resolve(ROOT, 'server/scripts/maintenance.py'), 'backup', '--db', target, '--output', backup], { stdio: 'inherit' });
       const baseStmt = db.prepare('UPDATE base_holdings SET cost=?,quantity=?,updated_at=? WHERE code=?');
-      for (const row of bases) baseStmt.run(row.cost, row.quantity, new Date().toISOString(), row.code);
+      for (const row of bases) baseStmt.run(row.cost, row.quantity, nowIso(), row.code);
       const snapStmt = db.prepare('UPDATE holdings SET cost=?,total_pnl=?,total_pnl_pct=? WHERE date=? AND code=?');
       for (const row of snapshots) snapStmt.run(row.cost, row.total_pnl, row.total_pnl_pct, row.date, row.code);
       const sumStmt = db.prepare('UPDATE daily_summary SET total_pnl=?,total_pnl_pct=? WHERE date=?');

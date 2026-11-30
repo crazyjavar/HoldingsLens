@@ -1,18 +1,20 @@
-import { marketSession } from './calendar.js';
+import { marketSession, nowIso } from './calendar.js';
 import { db, getFxRate, refreshFxRate, toSymbol, beijingParts, beijingDate } from './db.js';
 import { fetchPrices, sinaSymbol } from './fetcher.js';
-import type { BaseHolding, QuoteResult, RefreshResult, HoldingSnapshotRow, WatchlistItem } from './types.js';
+import type { AppMetadata, BaseHolding, QuoteResult, RefreshResult, HoldingSnapshotRow, WatchlistItem } from './types.js';
 
 /** 核心：拉取行情并写入 SQLite */
 let lastRefreshTime: string | null = null;
-let refreshLock: boolean = false;
+let activeRefresh: Promise<RefreshResult> | null = null;
+let lastHoldingsSignature: string | null = null;
+let lastWatchlistSignature: string | null = null;
 
 export function getLastRefreshTime(): string | null {
   return lastRefreshTime;
 }
 
-export async function refreshHoldings(options: { force?: boolean } = {}): Promise<RefreshResult> {
-  const { force = false } = options;
+export async function refreshHoldings(options: { force?: boolean; fresh?: boolean } = {}): Promise<RefreshResult> {
+  const { force = false, fresh = false } = options;
   // 周末没有行情数据，无论是否手动强制刷新都直接跳过，防止写入周末静止快照。
   const day = beijingParts().day; // 0=周日, 6=周六
   if (day === 0 || day === 6) {
@@ -25,12 +27,28 @@ export async function refreshHoldings(options: { force?: boolean } = {}): Promis
   // force 仅强制重算开市日，不能在已知两市休市日制造历史快照。
   if (!cnSession.open && !hkSession.open) return { skipped: true, reason: 'holiday' };
 
-  if (refreshLock) {
-    console.log('[refresh] 上一次抓取仍在进行，跳过');
-    return { skipped: true };
+  if (activeRefresh) {
+    if (!fresh) {
+      console.log('[refresh] 上一次抓取仍在进行，等待并复用其结果');
+      return activeRefresh;
+    }
+    console.log('[refresh] 上一次抓取仍在进行，等待其完成后重新抓取最新数据');
+    while (activeRefresh) {
+      await activeRefresh.catch(() => undefined);
+    }
   }
-  refreshLock = true;
-  const startedAt = new Date().toISOString();
+
+  const run = executeRefresh(force, cnSession.open, hkSession.open);
+  activeRefresh = run;
+  try {
+    return await run;
+  } finally {
+    if (activeRefresh === run) activeRefresh = null;
+  }
+}
+
+async function executeRefresh(force: boolean, cnSessionOpen: boolean, hkSessionOpen: boolean): Promise<RefreshResult> {
+  const startedAt = nowIso();
   console.log(`[refresh] 开始抓取行情 ${startedAt}${force ? ' (手动/强制执行)' : ''}`);
 
   try {
@@ -48,75 +66,70 @@ export async function refreshHoldings(options: { force?: boolean } = {}): Promis
     const cnWlSymbols = wlRows.filter(r => !r.code.endsWith('.HK')).map(r => sinaSymbol(r.code));
 
     // 港股所有标的（持仓 + 自选）
-    const hkSymbols = hkSession.open ? [...new Set([
+    const hkSymbols = hkSessionOpen ? [...new Set([
       ...hkHoldings.map(h => toSymbol(h.code)),
       ...hkWlSymbols,
     ])] : [];
 
-    // A 股探针标的（优先使用持仓中的 A 股，另外加上证指数 sh000001 作为权威参考）
-    const cnProbeSymbols = cnSession.open ? [
+    // A 股所有标的（上证指数权威探针 + 持仓 + 自选 + 公募基金）
+    const cnProbeSymbols = cnSessionOpen ? [
       'sh000001',
       ...(cnHoldings.length > 0 ? [toSymbol(cnHoldings[0].code)] : []),
     ] : [];
+    const cnSymbols = cnSessionOpen ? [...new Set([
+      ...cnProbeSymbols,
+      ...cnHoldings.map(h => toSymbol(h.code)),
+      ...cnWlSymbols,
+    ])] : [];
 
-    // 第一步：并发拉取汇率、港股全量行情以及 A 股探针行情
-    // 港股 + A 股探针走腾讯接口，耗时极短（<100ms），不涉及休市基金，极其稳定
-    const probeSymbols = [...new Set([...hkSymbols, ...cnProbeSymbols])];
-    const [probeQuotes] = await Promise.all([
-      fetchPrices(probeSymbols),
+    // 合并所有开市市场标的，一次性并发拉取（fetchPrices 内部自动将股票/ETF 与公募基金并发抓取）
+    const allSymbols = [...new Set([...hkSymbols, ...cnSymbols])];
+    const [quotes] = await Promise.all([
+      fetchPrices(allSymbols),
       refreshFxRate(),
     ]);
 
     // 判定港股与 A 股开市状态
     // 港股开市：港股标的中有任意一个的 lastTradeDate === today
-    const isHkOpen = hkSession.open && hkSymbols.some(s => probeQuotes[s]?.lastTradeDate === today);
+    const isHkOpen = hkSessionOpen && hkSymbols.some(s => quotes[s]?.lastTradeDate === today);
     // A 股开市：A 股探针标的中任意一个的 lastTradeDate === today
-    const isCnOpen = cnSession.open && cnProbeSymbols.some(s => probeQuotes[s]?.lastTradeDate === today);
+    const isCnOpen = cnSessionOpen && cnProbeSymbols.some(s => quotes[s]?.lastTradeDate === today);
 
     console.log(`[refresh] 市场开市状态探测: 港股开市=${isHkOpen}, A股开市=${isCnOpen} (今日: ${today})`);
 
-    // 若两市均未开盘（如早盘 09:15 盘前，或元旦/春节两市同休）
-    if (!force && !isHkOpen && !isCnOpen) {
+    // 若两市均未开盘（如早盘 09:15 盘前，或未录入日历的节假日两市同休），
+    // 即使 force=true 也绝不写入全平盘快照，防止污染历史记录或触发误推送。
+    if (!isHkOpen && !isCnOpen) {
       console.log(`[refresh] 当前港股与 A 股均未开盘（今日 ${today}），跳过写入`);
       return { skipped: true, reason: 'no_market_open' };
     }
-
-    let quotes: Record<string, QuoteResult> = { ...probeQuotes };
 
     // 确定当前更新模式：
     // 'HK_ONLY': 大 A 关门，港股开盘 -> 仅更新港股
     // 'CN_ONLY': 大 A 开盘，港股关门 -> 仅更新 A 股
     // 'ALL': 两市均开盘
-    // 'NONE': 两市均休市（在 force 时可能走到此处，所有标的平盘休市处理）
-    let updateMode: 'HK_ONLY' | 'CN_ONLY' | 'ALL' | 'NONE' = 'ALL';
+    let updateMode: 'HK_ONLY' | 'CN_ONLY' | 'ALL' = 'ALL';
 
     if (!isCnOpen && isHkOpen) {
       updateMode = 'HK_ONLY';
-      console.log('[refresh] 命中状态：大 A 闭市，港股开市。仅更新港股的个股与自选，跳过 A 股及基金拉取。');
+      console.log('[refresh] 命中状态：大 A 闭市，港股开市。仅更新港股的个股与自选。');
     } else if (isCnOpen && !isHkOpen) {
       updateMode = 'CN_ONLY';
       console.log('[refresh] 命中状态：大 A 开市，港股休市。仅更新 A 股标的。');
-    } else if (!isCnOpen && !isHkOpen) {
-      updateMode = 'NONE';
-      console.log('[refresh] 命中状态：大 A 与港股均未开盘。所有标的按休市平盘处理。');
     }
 
-    // 若需要更新 A 股（非 HK_ONLY 且非 NONE 模式），且 A 股持仓/自选有未拉取的标的，补全拉取 A 股行情
-    if (updateMode !== 'HK_ONLY' && updateMode !== 'NONE') {
-      const cnSymbols = [...new Set([
-        ...cnHoldings.map(h => toSymbol(h.code)),
-        ...cnWlSymbols,
-      ])];
-      const remainingCn = cnSymbols.filter(s => !quotes[s]);
-      if (remainingCn.length > 0) {
-        try {
-          const cnQuotes = await fetchPrices(remainingCn);
-          Object.assign(quotes, cnQuotes);
-        } catch (e: unknown) {
-          console.warn('[refresh] A 股/基金行情补拉出现异常:', (e as Error).message);
-        }
-      }
-    }
+    // 单次批量查询所有标的在今日之前的最新历史记录，避免循环内 N+1 查库
+    const prevRows = db.prepare<{ code: string; market: number; price: number; quantity: number }>(`
+      SELECT h.code, h.market, h.price, h.quantity
+      FROM holdings h
+      JOIN (
+        SELECT code, MAX(date) AS max_date
+        FROM holdings
+        WHERE date < ?
+        GROUP BY code
+      ) latest ON h.code = latest.code AND h.date = latest.max_date
+    `).all(today);
+    const prevRowMap = new Map(prevRows.map(r => [r.code, r]));
 
     let totalMarket = 0;
     let totalCostValue = 0;
@@ -134,11 +147,7 @@ export async function refreshHoldings(options: { force?: boolean } = {}): Promis
       const isHK = code.endsWith('.HK');
       const sym = toSymbol(code);
       const quote = quotes[sym];
-
-      // 查询今天以前的最新历史记录，用作休市锚定与昨收价基准
-      const latestRow = db.prepare<{ market: number; price: number; quantity: number }>(
-        'SELECT market, price, quantity FROM holdings WHERE code = ? AND date < ? ORDER BY date DESC LIMIT 1'
-      ).get(code, today);
+      const latestRow = prevRowMap.get(code);
 
       const fx = isHK ? getFxRate() : 1.0;
 
@@ -206,33 +215,10 @@ export async function refreshHoldings(options: { force?: boolean } = {}): Promis
         : '0.00%';
     }
 
-    // 写入 holdings 表（UPSERT）
-    const upsert = db.prepare(`
-      INSERT INTO holdings
-        (date, code, name, market, cost, prev_close, price, quantity,
-         day_pnl, day_pnl_pct, total_pnl, total_pnl_pct, weight, change_pct)
-      VALUES
-        (:date, :code, :name, :market, :cost, :prev_close, :price, :quantity,
-         :day_pnl, :day_pnl_pct, :total_pnl, :total_pnl_pct, :weight, :change_pct)
-      ON CONFLICT(date, code) DO UPDATE SET
-        market=excluded.market, cost=excluded.cost, prev_close=excluded.prev_close,
-        price=excluded.price, quantity=excluded.quantity,
-        day_pnl=excluded.day_pnl, day_pnl_pct=excluded.day_pnl_pct,
-        total_pnl=excluded.total_pnl, total_pnl_pct=excluded.total_pnl_pct,
-        weight=excluded.weight
-    `);
-
-    db.exec('BEGIN');
-    try {
-      db.prepare('DELETE FROM holdings WHERE date = ? AND quantity = 0').run(today);
-      for (const row of rows) upsert.run(row);
-      db.exec('COMMIT');
-    } catch (txErr: unknown) {
-      db.exec('ROLLBACK');
-      throw txErr;
-    }
-
-    // 写入 daily_summary 表
+    // 汇总指标
+    const roundedTotalMarket = Math.round(totalMarket * 100) / 100;
+    const roundedTotalDayPnl = Math.round(totalDayPnl * 100) / 100;
+    const roundedTotalPnl = Math.round(totalPnl * 100) / 100;
     const totalDayRate = totalPrevMarket > 0
       ? `${(Math.trunc((totalDayPnl / totalPrevMarket * 100) * 1000) / 1000).toFixed(3)}%`
       : '0.000%';
@@ -240,33 +226,75 @@ export async function refreshHoldings(options: { force?: boolean } = {}): Promis
       ? `${(totalPnl / totalCostValue * 100).toFixed(2)}%`
       : '0.00%';
 
-    db.prepare(`
-      INSERT INTO daily_summary (date, total_market, total_day_pnl, total_day_pct, total_pnl, total_pnl_pct, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(date) DO UPDATE SET
-        total_market=excluded.total_market,
-        total_day_pnl=excluded.total_day_pnl,
-        total_day_pct=excluded.total_day_pct,
-        total_pnl=excluded.total_pnl,
-        total_pnl_pct=excluded.total_pnl_pct,
-        updated_at=excluded.updated_at
-    `).run(today, Math.round(totalMarket * 100) / 100, Math.round(totalDayPnl * 100) / 100,
-      totalDayRate, Math.round(totalPnl * 100) / 100, totalPnlRate, new Date().toISOString());
+    // 若非手动强制刷新，且本次计算结果与上一次写入完全一致，跳过无意义写库
+    const holdingsSignature = JSON.stringify([
+      today, rows, roundedTotalMarket, roundedTotalDayPnl, totalDayRate, roundedTotalPnl, totalPnlRate,
+    ]);
+    let holdingsWritten = false;
 
-    lastRefreshTime = new Date().toISOString();
-    console.log(`[refresh] 完成，${rows.length} 条持仓写入 SQLite (模式: ${updateMode})`);
+    if (force || holdingsSignature !== lastHoldingsSignature) {
+      // 合并 holdings 与 daily_summary 到同一事务写入，保证原子性并减少 fsync
+      const upsert = db.prepare(`
+        INSERT INTO holdings
+          (date, code, name, market, cost, prev_close, price, quantity,
+           day_pnl, day_pnl_pct, total_pnl, total_pnl_pct, weight, change_pct)
+        VALUES
+          (:date, :code, :name, :market, :cost, :prev_close, :price, :quantity,
+           :day_pnl, :day_pnl_pct, :total_pnl, :total_pnl_pct, :weight, :change_pct)
+        ON CONFLICT(date, code) DO UPDATE SET
+          market=excluded.market, cost=excluded.cost, prev_close=excluded.prev_close,
+          price=excluded.price, quantity=excluded.quantity,
+          day_pnl=excluded.day_pnl, day_pnl_pct=excluded.day_pnl_pct,
+          total_pnl=excluded.total_pnl, total_pnl_pct=excluded.total_pnl_pct,
+          weight=excluded.weight
+      `);
+      const upsertSummary = db.prepare(`
+        INSERT INTO daily_summary (date, total_market, total_day_pnl, total_day_pct, total_pnl, total_pnl_pct, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(date) DO UPDATE SET
+          total_market=excluded.total_market,
+          total_day_pnl=excluded.total_day_pnl,
+          total_day_pct=excluded.total_day_pct,
+          total_pnl=excluded.total_pnl,
+          total_pnl_pct=excluded.total_pnl_pct,
+          updated_at=excluded.updated_at
+      `);
 
-    // 自选股快照写入：仅更新今日开市市场的自选股
-    await refreshWatchlistPrices(today, quotes, isHkOpen, isCnOpen).catch((e: unknown) =>
-      console.warn('[watchlist] 快照写入失败:', (e as Error).message)
-    );
+      db.exec('BEGIN');
+      try {
+        db.prepare('DELETE FROM holdings WHERE date = ? AND quantity = 0').run(today);
+        for (const row of rows) upsert.run(row);
+        upsertSummary.run(
+          today, roundedTotalMarket, roundedTotalDayPnl,
+          totalDayRate, roundedTotalPnl, totalPnlRate, nowIso()
+        );
+        db.exec('COMMIT');
+      } catch (txErr: unknown) {
+        db.exec('ROLLBACK');
+        throw txErr;
+      }
+
+      lastHoldingsSignature = holdingsSignature;
+      holdingsWritten = true;
+      console.log(`[refresh] 完成，${rows.length} 条持仓写入 SQLite (模式: ${updateMode})`);
+    } else {
+      console.log(`[refresh] 行情无变化，跳过持仓写库 (模式: ${updateMode})`);
+    }
+
+    // 自选股快照写入：仅更新今日开市市场的自选股（同样支持无变化跳过写库）
+    const watchlistWritten = await refreshWatchlistPrices(today, quotes, isHkOpen, isCnOpen, force).catch((e: unknown) => {
+      console.warn('[watchlist] 快照写入失败:', (e as Error).message);
+      return false;
+    });
+
+    if (holdingsWritten || watchlistWritten || force) {
+      lastRefreshTime = nowIso();
+    }
 
     return { ok: true, date: today, count: rows.length };
   } catch (err: unknown) {
     console.error('[refresh] 抓取失败:', (err as Error).message);
     return { ok: false, error: (err as Error).message };
-  } finally {
-    refreshLock = false;
   }
 }
 
@@ -283,16 +311,40 @@ async function refreshWatchlistPrices(
   quotes: Record<string, QuoteResult>,
   isHkOpen: boolean,
   isCnOpen: boolean,
-) {
+  force = false,
+): Promise<boolean> {
   const items = db.prepare<WatchlistItem>('SELECT code, added_price FROM watchlist').all();
-  if (items.length === 0) return;
+  if (items.length === 0) return false;
 
   // 仅更新今日开市市场的自选股
   const targetItems = items.filter(it => {
     const isHK = it.code.endsWith('.HK');
     return isHK ? isHkOpen : isCnOpen;
   });
-  if (targetItems.length === 0) return;
+  if (targetItems.length === 0) return false;
+
+  const updates: { code: string; date: string; price: number; prev_close: number; pct_vs_added: string }[] = [];
+  for (const item of targetItems) {
+    const sym = sinaSymbol(item.code);
+    const q = quotes[sym];
+    // 必须有行情，且如果带日期不能是历史旧日期
+    if (!q || (q.lastTradeDate && q.lastTradeDate !== today)) continue;
+    const addedPrice = item.added_price;
+    const pct = addedPrice > 0
+      ? `${((q.current - addedPrice) / addedPrice * 100).toFixed(2)}%`
+      : '0.00%';
+    updates.push({
+      code: item.code,
+      date: today,
+      price: q.current,
+      prev_close: q.previousClose,
+      pct_vs_added: pct,
+    });
+  }
+  if (updates.length === 0) return false;
+
+  const signature = JSON.stringify([today, updates]);
+  if (!force && signature === lastWatchlistSignature) return false;
 
   const upsert = db.prepare(`
     INSERT INTO watchlist_price (code, date, price, prev_close, pct_vs_added)
@@ -305,14 +357,91 @@ async function refreshWatchlistPrices(
 
   db.exec('BEGIN');
   try {
-    for (const item of targetItems) {
-      const sym = sinaSymbol(item.code);
-      const q = quotes[sym];
-      // 必须有行情，且如果带日期不能是历史旧日期
-      if (!q || (q.lastTradeDate && q.lastTradeDate !== today)) continue;
-      const addedPrice = item.added_price;
-      const pct = addedPrice > 0
-        ? `${((q.current - addedPrice) / addedPrice * 100).toFixed(2)}%`
+    for (const row of updates) upsert.run(row);
+    db.exec('COMMIT');
+    lastWatchlistSignature = signature;
+    return true;
+  } catch (e: unknown) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+/**
+ * 交易日晚间补刷场外公募基金（.OF）官方清算净值。
+ * 仅在 A 股开市日执行；若当日已补刷过且非强制则跳过。
+ */
+export async function refreshEveningFundNavs(options: { force?: boolean } = {}): Promise<RefreshResult> {
+  const { force = false } = options;
+  const day = beijingParts().day;
+  if (day === 0 || day === 6) return { skipped: true, reason: 'weekend' };
+  if (!marketSession('CN').open) return { skipped: true, reason: 'holiday' };
+
+  const today = beijingDate();
+  if (!force) {
+    const synced = db.prepare<AppMetadata>(
+      "SELECT value FROM app_metadata WHERE key = 'last_fund_nav_sync_date'"
+    ).get();
+    if (synced?.value === today) return { skipped: true, reason: 'already_synced' };
+  }
+
+  // 若持仓本身包含场外基金，则走完整刷新重算组合快照
+  const holdingFunds = db.prepare<{ code: string }>(
+    "SELECT code FROM base_holdings WHERE quantity > 0 AND code LIKE '%.OF'"
+  ).all();
+  if (holdingFunds.length > 0) {
+    const res = await refreshHoldings({ force: true, fresh: true });
+    if (res.ok) markFundNavSynced(today);
+    return res;
+  }
+
+  const fundItems = db.prepare<WatchlistItem>(
+    "SELECT code, added_price FROM watchlist WHERE code LIKE '%.OF'"
+  ).all();
+  if (fundItems.length === 0) {
+    markFundNavSynced(today);
+    return { skipped: true, reason: 'no_funds' };
+  }
+
+  try {
+    const symbols = [...new Set(fundItems.map(it => sinaSymbol(it.code)))];
+    const quotes = await fetchPrices(symbols);
+    const updatedCount = writeWatchlistFundPrices(today, fundItems, quotes);
+    if (updatedCount > 0) {
+      lastRefreshTime = nowIso();
+      markFundNavSynced(today);
+      console.log(`[refresh] 晚间基金官方净值补刷完成，更新 ${updatedCount}/${fundItems.length} 只基金`);
+      return { ok: true, date: today, count: updatedCount };
+    }
+    console.log(`[refresh] 晚间基金官方净值尚未公布（今日 ${today}），本次跳过标记以便重试`);
+    return { skipped: true, reason: 'nav_not_ready' };
+  } catch (err: unknown) {
+    console.warn('[refresh] 晚间基金官方净值补刷失败:', (err as Error).message);
+    return { ok: false, error: (err as Error).message };
+  }
+}
+
+function writeWatchlistFundPrices(
+  today: string,
+  items: WatchlistItem[],
+  quotes: Record<string, QuoteResult>,
+): number {
+  const upsert = db.prepare(`
+    INSERT INTO watchlist_price (code, date, price, prev_close, pct_vs_added)
+    VALUES (:code, :date, :price, :prev_close, :pct_vs_added)
+    ON CONFLICT(code, date) DO UPDATE SET
+      price=excluded.price,
+      prev_close=excluded.prev_close,
+      pct_vs_added=excluded.pct_vs_added
+  `);
+  let updated = 0;
+  db.exec('BEGIN');
+  try {
+    for (const item of items) {
+      const q = quotes[sinaSymbol(item.code)];
+      if (!q || q.lastTradeDate !== today) continue;
+      const pct = item.added_price > 0
+        ? `${((q.current - item.added_price) / item.added_price * 100).toFixed(2)}%`
         : '0.00%';
       upsert.run({
         code: item.code,
@@ -321,10 +450,19 @@ async function refreshWatchlistPrices(
         prev_close: q.previousClose,
         pct_vs_added: pct,
       });
+      updated++;
     }
     db.exec('COMMIT');
+    return updated;
   } catch (e: unknown) {
     db.exec('ROLLBACK');
     throw e;
   }
+}
+
+function markFundNavSynced(today: string): void {
+  db.prepare(`
+    INSERT INTO app_metadata (key, value, updated_at) VALUES ('last_fund_nav_sync_date', ?, ?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
+  `).run(today, nowIso());
 }

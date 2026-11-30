@@ -8,6 +8,20 @@ import { loadHistory, renderHistoryChart, resizeHistoryChart } from './js/histor
 import { loadIndices } from './js/indices.js';
 import { loadMgmt, reRenderTransactions } from './js/transactions.js';
 import { loadWatchlist, reRenderWatchlist, adjustWatchlistPosition } from './js/watchlist.js';
+import { createSmartPoller } from './js/poller.js';
+
+const poller = createSmartPoller({
+  onDataChanged: async () => {
+    await Promise.all([
+      loadLatest(true),
+      loadHistory(state.historyDays),
+      loadWatchlist(true),
+    ]);
+  },
+  onIndicesTick: async () => {
+    await loadIndices();
+  },
+});
 
 // ── 手动刷新按钮 ─────────────────────────────────────────
 const refreshBtn = document.getElementById('refreshBtn');
@@ -22,6 +36,7 @@ refreshBtn.addEventListener('click', async () => {
       loadHistory(state.historyDays),
       loadIndices()
     ]);
+    await poller.syncBaseline();
   } finally {
     refreshBtn.classList.remove('loading');
     refreshBtn.textContent = '⟳ 立即刷新';
@@ -106,16 +121,6 @@ async function boot() {
   }
 }
 
-boot();
-
-// 每 60 秒自动重新拉取（非阻塞，静默刷新）
-setInterval(async () => {
-  try {
-    await Promise.all([
-      loadLatest(true),
-      loadHistory(state.historyDays),
-      loadWatchlist(true),
-      loadIndices(),
-    ]);
-  } catch (_) {}
-}, 60 * 1000);
+boot().finally(() => {
+  poller.start();
+});
