@@ -1,6 +1,6 @@
 // ── 自选股：列表 / 添加 / 联想搜索 / 拖拽排序 ─────────────────
 import { state } from './state.js';
-import { toNum, escapeHtml } from './utils.js';
+import { toNum, escapeHtml, icon } from './utils.js';
 
 let watchlistLoaded = false;
 
@@ -104,8 +104,8 @@ function renderWatchlist(list, isSilent = false) {
     empty.hidden = false;
     const tabName = wlTab === 'fund' ? '基金' : (wlTab === 'stock' ? '股票' : '自选');
     empty.textContent = list.length
-      ? `「${tabName}」分类下暂无自选项，切换页签或点击“＋”添加`
-      : '暂无自选标的，点击“＋”开始监控';
+      ? `「${tabName}」分类下暂无自选项，切换页签或点击右上角按钮添加`
+      : '暂无自选标的，点击右上角按钮开始监控';
     return;
   }
   empty.hidden = true;
@@ -121,7 +121,7 @@ function renderWatchlist(list, isSilent = false) {
     return `
       <div class="wl-item ${isHK ? 'hk-row' : ''} ${isFund ? 'of-row' : ''}" draggable="true" data-code="${escapeHtml(item.code)}">
         <div class="wl-item-left">
-          <span class="wl-drag-handle" title="拖拽排序">⠿</span>
+          <span class="wl-drag-handle" title="拖拽排序">${icon('grip')}</span>
           <div class="wl-name-box">
             <div class="wl-title-row">
               <strong class="wl-name">${escapeHtml(item.name)}</strong>
@@ -137,7 +137,7 @@ function renderWatchlist(list, isSilent = false) {
           </div>
           <div class="wl-pct-badge-wrapper">
             <span class="wl-pct-badge-pill ${dayClass}">${dayStr}</span>
-            <button class="wl-item-delete" data-code="${escapeHtml(item.code)}" onclick="deleteWatchitem(this)" title="删除">×</button>
+            <button class="wl-item-delete" data-code="${escapeHtml(item.code)}" onclick="deleteWatchitem(this)" title="删除" aria-label="删除自选股 ${escapeHtml(item.name)}">${icon('xmark')}</button>
           </div>
         </div>
       </div>`;
@@ -248,6 +248,15 @@ function initDragSort(container) {
   });
 }
 
+// 添加按钮文案：保留图标，仅替换文字
+function setAddBtnLabel(label) {
+  const btn = document.getElementById('wlAddBtn');
+  if (!btn) return;
+  const span = btn.querySelector('span');
+  if (span) span.textContent = label;
+  else btn.textContent = label;
+}
+
 document.getElementById('wlAddBtn').addEventListener('click', async () => {
   const raw  = document.getElementById('wlCode').value.trim();
   const nameInput = document.getElementById('wlName').value.trim();
@@ -256,9 +265,9 @@ document.getElementById('wlAddBtn').addEventListener('click', async () => {
   const btn   = document.getElementById('wlAddBtn');
   errEl.textContent = '';
   if (!raw) { errEl.textContent = '请输入证券代码或公司名称'; return; }
-  
+
   btn.disabled = true;
-  btn.textContent = '智能匹配中...';
+  setAddBtnLabel('智能匹配中…');
   
   let code = normalizeCode(raw.toUpperCase());
   let finalName = nameInput;
@@ -293,11 +302,11 @@ document.getElementById('wlAddBtn').addEventListener('click', async () => {
   if (!code) {
     errEl.textContent = '无法匹配到对应标的：A股/基金请输6位代码或中文名称，港股请输5位代码或中文名称';
     btn.disabled = false;
-    btn.textContent = '➕ 确认添加';
+    setAddBtnLabel('确认添加');
     return;
   }
 
-  btn.textContent = '添加中...';
+  setAddBtnLabel('添加中…');
   try {
     const resp = await fetch('/api/watchlist', {
       method: 'POST',
@@ -305,7 +314,7 @@ document.getElementById('wlAddBtn').addEventListener('click', async () => {
       body: JSON.stringify({ code, name: finalName, note }),
     });
     const data = await resp.json();
-    if (!resp.ok) { errEl.textContent = data.error || '添加失败'; btn.disabled = false; btn.textContent = '➕ 确认添加'; return; }
+    if (!resp.ok) { errEl.textContent = data.error || '添加失败'; btn.disabled = false; setAddBtnLabel('确认添加'); return; }
     document.getElementById('wlCode').value = '';
     document.getElementById('wlName').value = '';
     document.getElementById('wlNote').value = '';
@@ -332,7 +341,7 @@ document.getElementById('wlAddBtn').addEventListener('click', async () => {
     errEl.textContent = '网络错误，请稍后重试';
   } finally {
     btn.disabled = false;
-    btn.textContent = '➕ 确认添加';
+    setAddBtnLabel('确认添加');
     toggleWlAddPanel(false);
   }
 });
@@ -342,21 +351,22 @@ function toggleWlAddPanel(show) {
   const panel = document.getElementById('wlAddPanel');
   const btn = document.getElementById('wlAddToggleBtn');
   if (!panel || !btn) return;
+  btn.innerHTML = icon(show ? 'minus' : 'plus');
+  btn.title = show ? '收起添加面板' : '添加自选股';
+  btn.setAttribute('aria-expanded', String(show));
   if (show) {
-    btn.textContent = '－';
     if (typeof gsap !== 'undefined') {
       gsap.set(panel, { display: 'block', height: 0, autoAlpha: 0 });
       gsap.to(panel, {
         height: 'auto',
         autoAlpha: 1,
-        duration: 0.35,
+        duration: 0.3,
         ease: 'power2.out'
       });
     } else {
       panel.style.display = 'block';
     }
   } else {
-    btn.textContent = '＋';
     const suggestBox = document.getElementById('wlSuggestBox');
     if (suggestBox) {
       suggestBox.innerHTML = '';
@@ -366,7 +376,7 @@ function toggleWlAddPanel(show) {
       gsap.to(panel, {
         height: 0,
         autoAlpha: 0,
-        duration: 0.3,
+        duration: 0.25,
         ease: 'power2.in',
         onComplete: () => {
           panel.style.display = 'none';

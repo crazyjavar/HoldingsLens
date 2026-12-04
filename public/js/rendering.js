@@ -3,7 +3,7 @@ import { getTransactionDetail, invalidateTransactionDetails } from './transactio
 import { state } from './state.js';
 import {
   toNum, formatPercent, formatDayPercent, moneyFormatter,
-  priceFormatter, numberFormatter, escapeHtml, classify
+  priceFormatter, numberFormatter, escapeHtml, classify, icon
 } from './utils.js';
 import { animateNumericKpi, renderEffect } from './effects.js';
 import { renderComparePanel } from './indices.js';
@@ -421,7 +421,7 @@ function renderTable(isSilent = false) {
           <td colspan="6">
             <div class="holding-detail-card" id="detailCard_${safeId}">
               <div class="detail-loading">
-                <span>⏳ 正在拉取【${escapeHtml(x.name)}】的交易记录...</span>
+                <span>${icon('clock')} 正在拉取【${escapeHtml(x.name)}】的交易记录…</span>
               </div>
             </div>
           </td>
@@ -571,11 +571,11 @@ function updateBannerActive(bannerEl, txData, currentPrice, isHK) {
         <span class="calc-tx-badge ${isBuy ? 'buy' : 'sell'}">${isBuy ? '买入' : '卖出'}</span>
         <span class="calc-tx-date">${escapeHtml(tradeDate)}</span>
         <span class="calc-tx-desc">${numberFormatter.format(quantity)} 股 @ ${price.toFixed(4)}${unit}</span>
-        <span class="calc-tx-arrow">➔ 实时股价 <strong>${currentPrice.toFixed(4)}${unit}</strong></span>
+        <span class="calc-tx-arrow">${icon('arrow-right')} 实时股价 <strong>${currentPrice.toFixed(4)}${unit}</strong></span>
       </div>
       <div class="calc-active-right">
         <span class="calc-val-rate ${isUp ? 'positive' : 'negative'}">
-          ${isUp ? '▲ 上涨' : '▼ 下跌'} ${Math.abs(pctChange).toFixed(2)}%
+          ${icon(isUp ? 'chevron-up' : 'chevron-down')} ${isUp ? '上涨' : '下跌'} ${Math.abs(pctChange).toFixed(2)}%
         </span>
         <span class="calc-val-profit ${isProfit ? 'positive' : 'negative'}">
           ${isBuy ? (isProfit ? '卖出可获利' : '卖出亏损') : (isProfit ? '现价高于卖出' : '现价低于卖出')}
@@ -591,7 +591,7 @@ function resetBanner(bannerEl, currentPrice, isHK) {
   bannerEl.className = 'detail-calc-banner';
   bannerEl.innerHTML = `
     <div class="calc-banner-default">
-      <span class="calc-icon">💡</span>
+      <span class="calc-icon">${icon('bulb')}</span>
       <span>悬停或点击任意一行流水，测算对比实时股价（<strong class="live-price-val">${currentPrice ? currentPrice.toFixed(4) + (isHK ? ' HKD' : ' 元') : '—'}</strong>）的涨跌幅与卖出收益</span>
     </div>
   `;
@@ -600,7 +600,7 @@ function resetBanner(bannerEl, currentPrice, isHK) {
 /** 异步加载并渲染某只股票的交易历史与期初信息 */
 function maskHoldingDetail(code, cardEl) {
   hideTxTooltip();
-  cardEl.innerHTML = `<div class="detail-header"><span>隐私模式已隐藏持仓与交易明细</span><button class="detail-close-btn" type="button" data-close-code="${escapeHtml(code)}">收起</button></div>`;
+  cardEl.innerHTML = `<div class="detail-header"><span class="detail-title">${icon('lock')} 隐私模式已隐藏持仓与交易明细</span><button class="detail-close-btn" type="button" data-close-code="${escapeHtml(code)}">${icon('xmark')} 收起</button></div>`;
 }
 
 async function loadHoldingDetail(code, name, cardEl) {
@@ -640,7 +640,7 @@ async function loadHoldingDetail(code, name, cardEl) {
     const bannerHtml = `
       <div class="detail-calc-banner" id="calcBanner_${safeId}">
         <div class="calc-banner-default">
-          <span class="calc-icon">💡</span>
+          <span class="calc-icon">${icon('bulb')}</span>
           <span>悬停或点击任意一行流水，测算对比实时股价（<strong class="live-price-val">${currentPrice ? currentPrice.toFixed(4) + (isHK ? ' HKD' : ' 元') : '—'}</strong>）的涨跌幅与卖出收益</span>
         </div>
       </div>
@@ -651,7 +651,7 @@ async function loadHoldingDetail(code, name, cardEl) {
     if (txList.length === 0) {
       contentHtml = `
         <div class="detail-empty">
-          <span>📝 暂无交易记录流水</span>
+          <span>${icon('doc')} 暂无交易记录流水</span>
         </div>
       `;
     } else {
@@ -738,9 +738,9 @@ async function loadHoldingDetail(code, name, cardEl) {
                       </div>
                     </td>
                     <td>${qtyDisplay}</td>
-                    <td title="¥${tx.amount_cny.toFixed(2)}" style="${isDiv ? 'color:var(--gold,#f59e0b);font-weight:600;' : ''}">${isDiv ? `-${moneyFormatter.format(tx.amount_cny)}` : moneyFormatter.format(tx.amount_cny)}</td>
+                    <td title="¥${tx.amount_cny.toFixed(2)}" style="${isDiv ? 'color:var(--gold-text);font-weight:600;' : ''}">${isDiv ? `-${moneyFormatter.format(tx.amount_cny)}` : moneyFormatter.format(tx.amount_cny)}</td>
                     ${isHK ? `<td class="detail-tx-fx" style="color:var(--muted)">${tx.fx_rate ? tx.fx_rate.toFixed(4) : '1.0000'}</td>` : ''}
-                    <td style="color:var(--muted);max-width:240px;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(tx.note || '')}">${escapeHtml(tx.note || '—')}</td>
+                    <td class="detail-tx-note" title="${escapeHtml(tx.note || '')}">${escapeHtml(tx.note || '—')}</td>
                     <td>${isInit ? '<span style="color:var(--muted);font-size:11px;">初始</span>' : `<button class="tx-undo-btn" data-id="${tx.id}" onclick="undoTx(this)">撤销</button>`}</td>
                   </tr>
                 `;
@@ -754,14 +754,14 @@ async function loadHoldingDetail(code, name, cardEl) {
     cardEl.innerHTML = `
       <div class="detail-header">
         <div class="detail-title">
-          <span>📈</span>
+          ${icon('chart')}
           <strong>${escapeHtml(base?.name || name)}</strong>
           <span class="detail-code">${escapeHtml(code)}</span>
           <span class="detail-badge">${isHK ? '港股' : 'A股'}</span>
           ${basePill}
         </div>
         <div class="detail-actions">
-          <button class="detail-close-btn" type="button" data-close-code="${escapeHtml(code)}" title="收起交易明细">✕ 收起</button>
+          <button class="detail-close-btn" type="button" data-close-code="${escapeHtml(code)}" title="收起交易明细">${icon('xmark')} 收起</button>
         </div>
       </div>
       ${bannerHtml}
@@ -789,12 +789,13 @@ async function loadHoldingDetail(code, name, cardEl) {
 
       const tooltipContent = `
         <div class="tip-line-primary">
-          <span>${isBuy ? '🛒 买入记录' : '💰 卖出记录'}</span>
+          ${icon(isBuy ? 'cart' : 'money')}
+          <span>${isBuy ? '买入记录' : '卖出记录'}</span>
           <span style="color:var(--muted);font-size:11px;">(${escapeHtml(tradeDate)})</span>
         </div>
         <div class="tip-line-calc">
-          <span style="color:${isUp ? 'var(--red)' : 'var(--green)'};">${isUp ? '▲ 上涨' : '▼ 下跌'} ${Math.abs(pctChange).toFixed(2)}%</span>
-          <span style="color:${isProfit ? 'var(--red)' : 'var(--green)'};">
+          <span style="color:${isUp ? 'var(--red-text)' : 'var(--green-text)'};">${icon(isUp ? 'chevron-up' : 'chevron-down')} ${isUp ? '上涨' : '下跌'} ${Math.abs(pctChange).toFixed(2)}%</span>
+          <span style="color:${isProfit ? 'var(--red-text)' : 'var(--green-text)'};">
             ${isBuy ? (isProfit ? '卖出获利' : '卖出亏损') : (isProfit ? '现价高于卖出' : '现价低于卖出')}
             ${isProfit ? '+' : '-'}${moneyFormatter.format(Math.abs(profitCny))}
           </span>
@@ -842,8 +843,8 @@ async function loadHoldingDetail(code, name, cardEl) {
     if (cardEl.isConnected === false) return;
     if (state.hideValues) { maskHoldingDetail(code, cardEl); return; }
     cardEl.innerHTML = `
-      <div class="detail-empty" style="color:var(--red);">
-        <span>⚠️ 获取交易记录失败: ${escapeHtml(err.message)}</span>
+      <div class="detail-empty" style="color:var(--red-text);">
+        <span>${icon('warning')} 获取交易记录失败: ${escapeHtml(err.message)}</span>
         <button class="detail-close-btn" type="button" data-close-code="${escapeHtml(code)}">关闭</button>
       </div>
     `;
@@ -932,28 +933,17 @@ const pnlSortIcon = document.getElementById('pnlSortIcon');
 const weightSortIcon = document.getElementById('weightSortIcon');
 
 function updateSortIcons() {
-  if (marketSortIcon) marketSortIcon.hidden = true;
-  if (dayPnlSortIcon) dayPnlSortIcon.hidden = true;
-  if (pnlSortIcon) pnlSortIcon.hidden = true;
-  if (weightSortIcon) weightSortIcon.hidden = true;
+  const setIcon = (el, direction) => {
+    if (!el) return;
+    if (!direction) { el.hidden = true; return; }
+    el.hidden = false;
+    el.innerHTML = icon(direction === 'desc' ? 'chevron-down' : 'chevron-up');
+  };
 
-  if (state.sort === 'market-desc') {
-    if (marketSortIcon) { marketSortIcon.hidden = false; marketSortIcon.textContent = '▼'; }
-  } else if (state.sort === 'market-asc') {
-    if (marketSortIcon) { marketSortIcon.hidden = false; marketSortIcon.textContent = '▲'; }
-  } else if (state.sort === 'day-pnl-desc') {
-    if (dayPnlSortIcon) { dayPnlSortIcon.hidden = false; dayPnlSortIcon.textContent = '▼'; }
-  } else if (state.sort === 'day-pnl-asc') {
-    if (dayPnlSortIcon) { dayPnlSortIcon.hidden = false; dayPnlSortIcon.textContent = '▲'; }
-  } else if (state.sort === 'pnl-desc') {
-    if (pnlSortIcon) { pnlSortIcon.hidden = false; pnlSortIcon.textContent = '▼'; }
-  } else if (state.sort === 'pnl-asc') {
-    if (pnlSortIcon) { pnlSortIcon.hidden = false; pnlSortIcon.textContent = '▲'; }
-  } else if (state.sort === 'weight-desc') {
-    if (weightSortIcon) { weightSortIcon.hidden = false; weightSortIcon.textContent = '▼'; }
-  } else if (state.sort === 'weight-asc') {
-    if (weightSortIcon) { weightSortIcon.hidden = false; weightSortIcon.textContent = '▲'; }
-  }
+  setIcon(marketSortIcon, state.sort === 'market-desc' ? 'desc' : state.sort === 'market-asc' ? 'asc' : null);
+  setIcon(dayPnlSortIcon, state.sort === 'day-pnl-desc' ? 'desc' : state.sort === 'day-pnl-asc' ? 'asc' : null);
+  setIcon(pnlSortIcon, state.sort === 'pnl-desc' ? 'desc' : state.sort === 'pnl-asc' ? 'asc' : null);
+  setIcon(weightSortIcon, state.sort === 'weight-desc' ? 'desc' : state.sort === 'weight-asc' ? 'asc' : null);
 }
 
 if (thMarket) {

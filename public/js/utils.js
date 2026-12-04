@@ -73,6 +73,11 @@ export function classify(name, code) {
   return '其他';
 }
 
+// ── 图标：引用 index.html 内的 SVG 精灵（#i-*），统一线性风格 ─────
+export function icon(name) {
+  return `<svg class="icon" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+}
+
 // ── 历史日期工具（基于 dayjs + utc 插件，收益日历只处理 YYYY-MM-DD）──
 // 统一使用 UTC 日历坐标，避免浏览器所在时区将东八区零点解析成前一天。
 export function addCalendarDays(dateText, days) {

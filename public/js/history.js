@@ -4,6 +4,7 @@ import {
   toNum, addCalendarDays, weekStartKey, mondayIndex,
   historyValueDisplay
 } from './utils.js';
+import { chartTheme, tooltipStyle, onThemeChange } from './theme.js';
 
 let historyRenderSnapshot = null;
 
@@ -86,7 +87,23 @@ function calendarCellLabel(value, isAmt, compact) {
   return `${sign}${Math.round(abs)}`;
 }
 
+// 单元格文字颜色：色块足够深时用白字，浅色块用正文色，保证可读性。
+// 用富文本（rich）而不是 label.color 回调：heatmap 的 label.color 回调在部分版本不生效。
+function heatmapLabel(value, maxAbs, isAmt, compact) {
+  const strong = Math.abs(value) / maxAbs > 0.45;
+  return `{${strong ? 'strong' : 'weak'}|${calendarCellLabel(value, isAmt, compact)}}`;
+}
+
+function heatmapRich(t, fontSize) {
+  const base = { fontSize, fontWeight: 600, fontFamily: t.font };
+  return {
+    strong: { ...base, color: '#ffffff' },
+    weak: { ...base, color: t.text },
+  };
+}
+
 function renderDayHeatmap(chart, rows, isAmt, summary) {
+  const t = chartTheme();
   const latestDate = rows.at(-1)?.date || '';
   const firstDate = rows[0]?.date || latestDate;
   // 根据容器宽度动态限制周数，保证每个日历格子有足够宽度直接展示金额或收益率。
@@ -110,11 +127,7 @@ function renderDayHeatmap(chart, rows, isAmt, summary) {
     backgroundColor: 'transparent',
     tooltip: {
       trigger: 'item',
-      backgroundColor: 'rgba(10, 15, 30, 0.92)',
-      borderColor: 'rgba(51, 65, 85, 0.5)',
-      borderWidth: 1,
-      textStyle: { color: '#e2e8f0', fontSize: 12 },
-      extraCssText: 'backdrop-filter: blur(8px); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.4);',
+      ...tooltipStyle(t),
       formatter: params => {
         const date = params.data[0];
         const value = params.data[1];
@@ -128,7 +141,7 @@ function renderDayHeatmap(chart, rows, isAmt, summary) {
       min: -maxAbs,
       max: maxAbs,
       calculable: false,
-      inRange: { color: ['#10b981', '#0f172a', '#f43f5e'] }
+      inRange: { color: [t.green, t.neutral, t.red] }
     },
     calendar: {
       top: 18,
@@ -138,29 +151,28 @@ function renderDayHeatmap(chart, rows, isAmt, summary) {
       cellSize: ['auto', 28],
       range: startDate && endDate ? [startDate, endDate] : latestDate,
       itemStyle: {
-        color: 'rgba(15, 23, 42, 0.6)',
-        borderColor: 'rgba(51, 65, 85, 0.35)',
-        borderWidth: 1,
-        borderRadius: 2
+        color: t.neutral,
+        borderColor: t.card,
+        borderWidth: 2,
+        borderRadius: 5
       },
       splitLine: { show: false },
       yearLabel: { show: false },
-      monthLabel: { color: '#64748b', fontSize: 11, nameMap: 'cn' },
-      dayLabel: { color: '#64748b', fontSize: 10, firstDay: 1, nameMap: 'cn' }
+      monthLabel: { color: t.muted, fontSize: 11, nameMap: 'cn', fontFamily: t.font },
+      dayLabel: { color: t.muted, fontSize: 10, firstDay: 1, nameMap: 'cn', fontFamily: t.font }
     },
     series: {
       type: 'heatmap',
       coordinateSystem: 'calendar',
       data: data,
-      itemStyle: { borderRadius: 2 },
+      itemStyle: { borderRadius: 5 },
       label: {
         show: true,
-        color: '#f8fafc',
         fontSize: 10,
-        fontWeight: 500,
-        textBorderColor: 'rgba(15, 23, 42, 0.75)',
-        textBorderWidth: 2,
-        formatter: params => calendarCellLabel(params.data[1], isAmt, true)
+        fontWeight: 600,
+        fontFamily: t.font,
+        rich: heatmapRich(t, 10),
+        formatter: params => heatmapLabel(params.data[1], maxAbs, isAmt, true)
       }
     }
   }, { notMerge: calendarCoordinateSystem !== 'calendar' });
@@ -168,6 +180,7 @@ function renderDayHeatmap(chart, rows, isAmt, summary) {
 }
 
 function renderPeriodHeatmap(chart, rows, isAmt, granularity, summary) {
+  const t = chartTheme();
   const grouped = new Map();
   rows.forEach(row => {
     const key = granularity === 'year' ? row.date.slice(0, 4)
@@ -198,11 +211,7 @@ function renderPeriodHeatmap(chart, rows, isAmt, granularity, summary) {
     backgroundColor: 'transparent',
     tooltip: {
       trigger: 'item',
-      backgroundColor: 'rgba(10, 15, 30, 0.92)',
-      borderColor: 'rgba(51, 65, 85, 0.5)',
-      borderWidth: 1,
-      textStyle: { color: '#e2e8f0', fontSize: 12 },
-      extraCssText: 'backdrop-filter: blur(8px); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.4);',
+      ...tooltipStyle(t),
       formatter: params => {
         const point = points[params.data[0]];
         if (!point) return '';
@@ -218,8 +227,9 @@ function renderPeriodHeatmap(chart, rows, isAmt, granularity, summary) {
       axisLine: { show: false },
       axisTick: { show: false },
       axisLabel: {
-        color: '#64748b',
+        color: t.muted,
         fontSize: 11,
+        fontFamily: t.font,
         interval: 0,
         formatter: value => points[value]?.label || ''
       }
@@ -236,24 +246,23 @@ function renderPeriodHeatmap(chart, rows, isAmt, granularity, summary) {
       show: false,
       min: -maxAbs,
       max: maxAbs,
-      inRange: { color: ['#10b981', '#0f172a', '#f43f5e'] }
+      inRange: { color: [t.green, t.neutral, t.red] }
     },
     series: {
       type: 'heatmap',
       data: points.map((p, i) => [i, 0, p.value]),
       itemStyle: {
-        borderRadius: 4,
-        borderColor: 'rgba(51, 65, 85, 0.35)',
-        borderWidth: 1
+        borderRadius: 6,
+        borderColor: t.card,
+        borderWidth: 2
       },
       label: {
         show: true,
-        color: '#f8fafc',
         fontSize: points.length > 16 ? 10 : 11,
-        fontWeight: 500,
-        textBorderColor: 'rgba(15, 23, 42, 0.75)',
-        textBorderWidth: 2,
-        formatter: params => calendarCellLabel(params.data[2], isAmt, points.length > 16)
+        fontWeight: 600,
+        fontFamily: t.font,
+        rich: heatmapRich(t, points.length > 16 ? 10 : 11),
+        formatter: params => heatmapLabel(params.data[2], maxAbs, isAmt, points.length > 16)
       }
     }
   }, { notMerge: calendarCoordinateSystem !== 'cartesian2d' });
@@ -289,6 +298,7 @@ export function renderHistoryChart(history) {
 }
 
 function renderHistoryBarChart(history) {
+  const t = chartTheme();
   const isAmt = state.historyPnlMode !== 'pct';
   const granularity = state.historyGranularity;
 
@@ -320,7 +330,7 @@ function renderHistoryBarChart(history) {
 
   // ECharts 依赖公共 CDN，离线/加载失败时给出降级提示而非抛错。
   if (typeof echarts === 'undefined') {
-    chartDom.innerHTML = '<div style="padding:24px;color:#64748b;text-align:center;font-size:13px;">图表库未加载，请联网后刷新页面</div>';
+    chartDom.innerHTML = '<div style="padding:24px;color:var(--muted);text-align:center;font-size:13px;">图表库未加载，请联网后刷新页面</div>';
     return;
   }
 
@@ -331,16 +341,12 @@ function renderHistoryBarChart(history) {
 
   historyChartInstance.setOption({
     backgroundColor: 'transparent',
-    animationDuration: 700,
+    animationDuration: 500,
     animationEasing: 'cubicOut',
     tooltip: {
       trigger: 'axis',
-      axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(255,255,255,0.05)' } },
-      backgroundColor: 'rgba(10, 15, 30, 0.92)',
-      borderColor: 'rgba(51, 65, 85, 0.5)',
-      borderWidth: 1,
-      textStyle: { color: '#e2e8f0', fontSize: 12 },
-      extraCssText: 'backdrop-filter: blur(8px); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.4);',
+      axisPointer: { type: 'shadow', shadowStyle: { color: t.split } },
+      ...tooltipStyle(t),
       formatter: params => {
         const p = params[0];
         const val = p.value;
@@ -353,11 +359,12 @@ function renderHistoryBarChart(history) {
     xAxis: {
       type: 'category',
       data: labels,
-      axisLine: { lineStyle: { color: 'rgba(51, 65, 85, 0.5)' } },
+      axisLine: { lineStyle: { color: t.axis } },
       axisTick: { show: false },
       axisLabel: {
-        color: '#64748b',
+        color: t.muted,
         fontSize: 11,
+        fontFamily: t.font,
         interval: 'auto',
         rotate: labels.length > 12 ? 45 : 0
       }
@@ -367,8 +374,9 @@ function renderHistoryBarChart(history) {
       axisLine: { show: false },
       axisTick: { show: false },
       axisLabel: {
-        color: isAmt ? '#00f0ff' : '#10b981',
+        color: t.muted,
         fontSize: 11,
+        fontFamily: t.font,
         formatter: v => {
           if (isAmt && state.hideValues) return '****';
           return isAmt
@@ -376,30 +384,19 @@ function renderHistoryBarChart(history) {
             : (v >= 0 ? '+' : '') + v.toFixed(2) + '%';
         }
       },
-      splitLine: { lineStyle: { color: 'rgba(51, 65, 85, 0.2)' } }
+      splitLine: { lineStyle: { color: t.split } }
     },
     series: {
       type: 'bar',
       data: values,
-      barWidth: '60%',
+      barWidth: '58%',
+      barMaxWidth: 44,
       itemStyle: {
         borderRadius: params => {
           const v = params.value;
-          return v >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4];
+          return v >= 0 ? [5, 5, 0, 0] : [0, 0, 5, 5];
         },
-        color: params => {
-          const v = params.value;
-          if (v >= 0) {
-            return new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: '#fb7185' },
-              { offset: 1, color: 'rgba(244, 63, 94, 0.2)' }
-            ]);
-          }
-          return new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: 'rgba(16, 185, 129, 0.2)' },
-            { offset: 1, color: '#34d399' }
-          ]);
-        }
+        color: params => (params.value >= 0 ? t.red : t.green)
       }
     }
   });
@@ -441,4 +438,9 @@ document.querySelectorAll('.history-controls .segmented[aria-label="视图"] but
     state.historyViewMode = btn.dataset.view;
     if (state.historyData) renderHistoryChart(state.historyData);
   });
+});
+
+// 外观切换后按新配色重绘图表（canvas 内的颜色不会跟随 CSS 变量）
+onThemeChange(() => {
+  if (state.historyData) renderHistoryChart(state.historyData);
 });

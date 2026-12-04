@@ -1,8 +1,17 @@
 // ── 持仓管理与交易记录 ──────────────────────────────────────
 import { invalidateTransactionDetails } from './transaction-cache.js';
 import { state } from './state.js';
-import { toNum, formatDayPercent, moneyFormatter, escapeHtml, beijingTodayYmd } from './utils.js';
+import { toNum, formatDayPercent, moneyFormatter, escapeHtml, beijingTodayYmd, icon } from './utils.js';
 import { loadLatest } from './rendering.js';
+
+// 提交按钮文案：保留图标，仅替换文字
+function setSubmitLabel(label) {
+  const btn = document.getElementById('mgmtSubmit');
+  if (!btn) return;
+  const span = btn.querySelector('span');
+  if (span) span.textContent = label;
+  else btn.textContent = label;
+}
 
 let mgmtHoldingsList = [];  // 所有持仓加载后存入，供汇率提示用
 let cachedTransactions = [];
@@ -75,7 +84,7 @@ function renderTxList(list) {
       <td>${tx.quantity}</td>
       <td>${priceStr}</td>
       <td title="¥${tx.amount_cny.toFixed(2)}">${moneyFormatter.format(tx.amount_cny)}</td>
-      <td style="color:var(--muted)">${escapeHtml(tx.note || '—')}</td>
+      <td class="tx-note" title="${escapeHtml(tx.note || '')}">${escapeHtml(tx.note || '—')}</td>
       <td>${isInit ? '<span style="color:var(--muted);font-size:11px;">初始</span>' : `<button class="tx-undo-btn" data-id="${tx.id}" onclick="undoTx(this)">撤销</button>`}</td>
     </tr>`;
   }).join('');
@@ -165,7 +174,7 @@ document.getElementById('mgmtSubmit').addEventListener('click', async () => {
   if (!(Number(qty) > 0)) { errEl.textContent = '股数必须大于 0'; return; }
   if (!(Number(amt) > 0)) { errEl.textContent = '金额必须大于 0'; return; }
   submitInProgress = true;
-  btn.disabled = true; btn.textContent = '提交中...';
+  btn.disabled = true; setSubmitLabel('提交中…');
   try {
     const resp = await fetch('/api/transactions', {
       method: 'POST',
@@ -187,6 +196,6 @@ document.getElementById('mgmtSubmit').addEventListener('click', async () => {
     if (!state.hideValues) errEl.textContent = '网络错误';
   } finally {
     submitInProgress = false;
-    btn.disabled = state.hideValues; btn.textContent = '✓ 确认记录';
+    btn.disabled = state.hideValues; setSubmitLabel('确认记录');
   }
 });

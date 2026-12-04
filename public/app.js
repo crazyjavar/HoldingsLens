@@ -1,14 +1,19 @@
-// app.js — 入口模块：负责跨模块的页面调度（页签 / 刷新 / 隐私 / 启动轮询）
+// app.js — 入口模块：负责跨模块的页面调度（页签 / 刷新 / 隐私 / 外观 / 启动轮询）
 // 按职责拆分的功能模块位于 js/ 目录：
-//   state.js / utils.js / effects.js / indices.js / history.js
+//   state.js / utils.js / theme.js / effects.js / indices.js / history.js
 //   rendering.js / transactions.js / watchlist.js
 import { state } from './js/state.js';
+import { icon } from './js/utils.js';
+import { initTheme } from './js/theme.js';
 import { loadLatest, render } from './js/rendering.js';
 import { loadHistory, renderHistoryChart, resizeHistoryChart } from './js/history.js';
 import { loadIndices } from './js/indices.js';
 import { loadMgmt, reRenderTransactions } from './js/transactions.js';
 import { loadWatchlist, reRenderWatchlist, adjustWatchlistPosition } from './js/watchlist.js';
 import { createSmartPoller } from './js/poller.js';
+
+// 外观（跟随系统 / 浅色 / 深色）需在首屏渲染前就位
+initTheme();
 
 const poller = createSmartPoller({
   onDataChanged: async () => {
@@ -23,11 +28,19 @@ const poller = createSmartPoller({
   },
 });
 
+// ── 按钮文案工具（保留图标，仅替换文字） ───────────────────────
+function setButtonLabel(btn, label) {
+  const labelEl = btn.querySelector('.btn-label');
+  if (labelEl) labelEl.textContent = label;
+  else btn.textContent = label;
+}
+
 // ── 手动刷新按钮 ─────────────────────────────────────────
 const refreshBtn = document.getElementById('refreshBtn');
 refreshBtn.addEventListener('click', async () => {
   refreshBtn.classList.add('loading');
-  refreshBtn.textContent = '⟳ 刷新中...';
+  refreshBtn.setAttribute('aria-busy', 'true');
+  setButtonLabel(refreshBtn, '刷新中…');
   try {
     await fetch('/api/holdings/refresh', { method: 'POST' });
     await Promise.all([
@@ -39,20 +52,26 @@ refreshBtn.addEventListener('click', async () => {
     await poller.syncBaseline();
   } finally {
     refreshBtn.classList.remove('loading');
-    refreshBtn.textContent = '⟳ 立即刷新';
+    refreshBtn.removeAttribute('aria-busy');
+    setButtonLabel(refreshBtn, '刷新');
   }
 });
 
 // ── 标签页 (Tab) 切换控制 ─────────────────────────────────
-document.querySelectorAll('.tab-btn').forEach(btn => {
+const tabButtons = [...document.querySelectorAll('.tab-btn')];
+tabButtons.forEach(btn => {
   btn.addEventListener('click', () => {
     const tabName = btn.dataset.tab;
     if (btn.classList.contains('active')) return;
-    
-    // 激活按钮样式
-    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+
+    // 激活按钮样式与无障碍状态
+    tabButtons.forEach(b => {
+      b.classList.remove('active');
+      b.setAttribute('aria-selected', 'false');
+    });
     btn.classList.add('active');
-    
+    btn.setAttribute('aria-selected', 'true');
+
     // 激活内容展示
     document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
     const activeTab = document.getElementById(`tab-${tabName}`);
@@ -67,7 +86,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
         );
       });
     }
-    
+
     // 如果切回 overview 重新 resize 图表以防 canvas 宽度变为 0
     if (tabName === 'overview') {
       setTimeout(() => {
@@ -88,22 +107,26 @@ window.addEventListener('resize', () => {
 });
 
 // ── 隐私数值显示与隐藏控制 ────────────────────────────────────
+function syncPrivacyButton() {
+  const btn = document.getElementById('privacyBtn');
+  btn.innerHTML = state.hideValues
+    ? `${icon('eye-slash')}<span class="btn-label">显示数值</span>`
+    : `${icon('eye')}<span class="btn-label">隐藏数值</span>`;
+  btn.title = state.hideValues ? '显示敏感数值' : '隐藏敏感数值';
+  btn.setAttribute('aria-pressed', String(state.hideValues));
+}
+
 document.getElementById('privacyBtn').addEventListener('click', () => {
   state.hideValues = !state.hideValues;
-  const btn = document.getElementById('privacyBtn');
-  if (state.hideValues) {
-    btn.innerHTML = '🙈 显示数值';
-    btn.title = '显示敏感数值';
-  } else {
-    btn.innerHTML = '👁 隐藏数值';
-    btn.title = '隐藏敏感数值';
-  }
+  syncPrivacyButton();
   // 重绘页面，采用静默刷新避免数字动画闪烁
   render(true);
   reRenderTransactions();
   reRenderWatchlist(true);
   if (state.historyData) renderHistoryChart(state.historyData);
 });
+
+syncPrivacyButton();
 
 // ── 启动 ──────────────────────────────────────────────────
 async function boot() {
