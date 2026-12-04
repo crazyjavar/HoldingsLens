@@ -87,6 +87,8 @@ test('隐私：两处流水正文与属性移除，切换时等待中的响应�
   const context = {
     state, toNum: Number, getTransactionDetail: () => { calls++; return new Promise(resolve => { finish = resolve; }); },
     hideTxTooltip: () => {}, escapeHtml: (s: unknown) => String(s ?? ''),
+    // 详情卡片使用 utils.js 的 icon() 渲染 SVG 图标精灵，这里提供等价实现
+    icon: (name: string) => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"></use></svg>`,
     numberFormatter: new Intl.NumberFormat(), priceFormatter: new Intl.NumberFormat(), moneyFormatter: new Intl.NumberFormat(),
   };
   const load = loader('rendering.js', 'function maskHoldingDetail', 'export function render', context, 'loadHoldingDetail') as unknown as
