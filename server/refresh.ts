@@ -262,7 +262,14 @@ async function executeRefresh(force: boolean, cnSessionOpen: boolean, hkSessionO
 
       db.exec('BEGIN');
       try {
-        db.prepare('DELETE FROM holdings WHERE date = ? AND quantity = 0').run(today);
+        if (baseHoldings.length === 0) {
+          db.prepare('DELETE FROM holdings WHERE date = ?').run(today);
+        } else {
+          const placeholders = baseHoldings.map(() => '?').join(', ');
+          db.prepare(
+            `DELETE FROM holdings WHERE date = ? AND (quantity = 0 OR code NOT IN (${placeholders}))`
+          ).run(today, ...baseHoldings.map(b => b.code));
+        }
         for (const row of rows) upsert.run(row);
         upsertSummary.run(
           today, roundedTotalMarket, roundedTotalDayPnl,
