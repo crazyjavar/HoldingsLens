@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-label="盈利状态插画">
+  <defs>
+    <linearGradient id="hl-tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff6f61" />
+      <stop offset="1" stop-color="#ff3b30" />
+    </linearGradient>
+    <linearGradient id="hl-sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.24" />
+      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+
+  <!-- 圆角底板（22.5% 连续圆角，与 Apple 图标比例一致） -->
+  <rect width="240" height="240" rx="54" fill="url(#hl-tile)" />
+  <rect width="240" height="240" rx="54" fill="url(#hl-sheen)" />
+
+  <g transform="translate(0 10)">
+    <!-- 递增柱：红涨语义，白色三级透明度 -->
+    <rect x="53" y="142" width="34" height="40" rx="10" fill="#ffffff" fill-opacity="0.55" />
+    <rect x="103" y="114" width="34" height="68" rx="10" fill="#ffffff" fill-opacity="0.8" />
+    <rect x="153" y="78" width="34" height="104" rx="10" fill="#ffffff" />
+
+    <!-- 上扬趋势箭头 -->
+    <path d="M60 116 Q120 94 188 38" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round" />
+    <path d="M162 38.2 L188 38 L181.9 63.3" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" />
+
+    <!-- 闪光 -->
+    <path d="M72 48 Q72 64 88 64 Q72 64 72 80 Q72 64 56 64 Q72 64 72 48 Z" fill="#ffffff" />
+    <path d="M104 34 Q104 44 114 44 Q104 44 104 54 Q104 44 94 44 Q104 44 104 34 Z" fill="#ffffff" fill-opacity="0.85" />
+  </g>
+</svg>

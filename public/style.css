@@ -780,15 +780,14 @@ svg.icon {
 .weekly-report.negative .weekly-report-value,
 .weekly-report.negative .weekly-report-rate { color: var(--green-text); }
 
-/* 得意小人图片：作为圆角插画卡片呈现，避免与系统风格冲突 */
+/* 得意小人插画：SVG 自带 22.5% 连续圆角底板，这里只负责尺寸、投影与动效 */
 .winning-img {
   height: 100%;
   width: auto;
   max-width: 100%;
   aspect-ratio: 1 / 1;
   object-fit: cover;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--line);
+  border-radius: 22.5%;
   box-shadow: var(--shadow-thumb);
   animation: winnerBounce 1.6s ease-in-out infinite;
   transform-origin: bottom center;

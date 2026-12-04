@@ -148,7 +148,7 @@ bun dist/scripts/recalibrate_hk_costs.js   # 编译版同样默认 dry-run
 │   ├── app.js                       # 前端入口模块
 │   ├── style.css
 │   ├── favicon.svg
-│   ├── winning_character.png
+│   ├── winning_character.svg       # 盈利态插画（Apple 风格矢量图）
 │   └── js/
 │       ├── state.js                 # 全局状态
 │       ├── utils.js                 # 工具函数
