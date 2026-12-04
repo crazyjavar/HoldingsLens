@@ -557,10 +557,10 @@ svg.icon {
 .index-value {
   font-family: var(--font-tech);
   font-size: 21px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text);
   line-height: 1.15;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -568,7 +568,7 @@ svg.icon {
   display: flex;
   gap: 8px;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .index-change-row.positive { color: var(--red-text); }
@@ -620,21 +620,30 @@ svg.icon {
   font-size: clamp(19px, 2vw, 24px);
   font-size: clamp(18px, 11cqi, 26px);
   line-height: 1.1;
-  font-weight: 600;
-  letter-spacing: -0.022em;
+  font-weight: 700;
+  letter-spacing: -0.028em;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
 .kpi-foot {
   margin-top: 6px;
-  color: var(--text-3);
+  color: var(--muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
-.kpi-value.positive { color: var(--red-text); }
-.kpi-value.negative { color: var(--green-text); }
+/* 颜色只标「涨跌方向」：金额类数值保持近黑，仅百分比类 KPI 值着色 */
+.kpi-value.rate.positive { color: var(--red-text); }
+.kpi-value.rate.negative { color: var(--green-text); }
+
+/* 行内涨跌幅：标签灰、百分比粗体着色 */
+.delta {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.delta.positive { color: var(--red-text); }
+.delta.negative { color: var(--green-text); }
 
 .summary-value.negative, .bar-value.negative, td.negative { color: var(--green-text); }
 .summary-value.positive, .bar-value.positive, td.positive { color: var(--red-text); }
@@ -663,8 +672,8 @@ svg.icon {
 .compare-hero-value {
   font-family: var(--font-tech);
   font-size: 28px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-weight: 700;
+  letter-spacing: -0.024em;
   margin-top: 2px;
   font-variant-numeric: tabular-nums;
 }
@@ -770,14 +779,13 @@ svg.icon {
 .weekly-report-label { color: var(--muted); font-size: 12px; }
 .weekly-report-value {
   margin-top: 6px;
-  font: 600 28px/1 var(--font-tech);
-  letter-spacing: -0.02em;
+  font: 700 28px/1 var(--font-tech);
+  letter-spacing: -0.024em;
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
-.weekly-report-rate { margin-top: 6px; font: 500 13px/1 var(--font-tech); }
-.weekly-report.positive .weekly-report-value,
+.weekly-report-rate { margin-top: 6px; font: 600 13px/1 var(--font-tech); }
 .weekly-report.positive .weekly-report-rate { color: var(--red-text); }
-.weekly-report.negative .weekly-report-value,
 .weekly-report.negative .weekly-report-rate { color: var(--green-text); }
 
 /* 得意小人插画：SVG 自带 22.5% 连续圆角底板，这里只负责尺寸、投影与动效 */
@@ -926,17 +934,22 @@ svg.icon {
 .fill.gain { background: var(--red); }
 
 .bar-row .bar-value {
-  color: var(--muted);
+  color: var(--text);
   font-size: 13px;
+  font-weight: 600;
   text-align: right;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+/* 盈亏分布：方向由条形颜色表达，金额数值保持近黑 */
+.risk-list .bar-value,
+.risk-list .bar-value.positive,
+.risk-list .bar-value.negative { color: var(--text); }
 
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 18px; }
 .mini-stat { padding: 14px 16px; border-radius: var(--radius-lg); background: var(--card-2); box-shadow: none; }
 .mini-stat span { display: block; color: var(--muted); font-size: 12px; margin-bottom: 6px; }
-.mini-stat strong { color: var(--text); font-family: var(--font-tech); font-size: 20px; line-height: 1.2; font-weight: 600; }
+.mini-stat strong { color: var(--text); font-family: var(--font-tech); font-size: 20px; line-height: 1.2; font-weight: 700; letter-spacing: -0.02em; }
 
 /* ── 工具栏 / 表单控件 ──────────────────────────────────── */
 .toolbar {
@@ -1140,13 +1153,14 @@ tbody tr.holding-row.holding-row-active { background: var(--blue-soft); }
 .portfolio-app-table td.col-price-cell,
 .portfolio-app-table td.col-weight-cell { text-align: right; }
 
-/* 上下两行单元格：主值 + 次级说明 */
+/* 上下两行单元格：主值近黑加粗 + 次级说明中灰 */
 .portfolio-app-table .cell-top {
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.3;
   margin-bottom: 3px;
   color: inherit;
+  letter-spacing: -0.01em;
 }
 
 .portfolio-app-table .cell-bottom {
@@ -1157,9 +1171,11 @@ tbody tr.holding-row.holding-row-active { background: var(--blue-soft); }
   font-variant-numeric: tabular-nums;
 }
 
-/* 盈亏列：主值与次值同色，区分盈亏 */
+/* 盈亏列：金额保持近黑，涨跌幅百分比着色（与参考图「价格黑 / 涨跌着色」一致） */
+.portfolio-app-table .col-pnl-cell .cell-top,
+.portfolio-app-table .col-day-pnl-cell .cell-top { color: var(--text); }
 .portfolio-app-table .col-pnl-cell .cell-bottom,
-.portfolio-app-table .col-day-pnl-cell .cell-bottom { color: inherit; opacity: 0.78; }
+.portfolio-app-table .col-day-pnl-cell .cell-bottom { color: inherit; font-weight: 600; }
 
 .portfolio-app-table tbody tr.holding-row.row-gain td.col-pnl-cell,
 .portfolio-app-table tfoot tr.holding-total-row.row-gain td.col-pnl-cell { color: var(--red-text); }
@@ -1176,7 +1192,7 @@ tbody tr.holding-row.holding-row-active { background: var(--blue-soft); }
 /* 持仓占比列与微型进度条 */
 .weight-val {
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.3;
   margin-bottom: 5px;
   font-variant-numeric: tabular-nums;
@@ -1772,13 +1788,13 @@ tbody tr.detail-tx-item-row.row-selected {
 .wl-name {
   color: var(--text);
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .wl-code-sub {
-  color: var(--text-3);
+  color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
@@ -1801,13 +1817,14 @@ tbody tr.detail-tx-item-row.row-selected {
 .wl-price-box { text-align: right; display: flex; flex-direction: column; gap: 2px; }
 .wl-current-price {
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 700;
   color: var(--text);
+  letter-spacing: -0.015em;
   font-variant-numeric: tabular-nums;
 }
-.wl-added-compare { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
-.wl-added-compare .positive { color: var(--red-text); }
-.wl-added-compare .negative { color: var(--green-text); }
+.wl-added-compare { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wl-added-compare .positive { color: var(--red-text); font-weight: 600; }
+.wl-added-compare .negative { color: var(--green-text); font-weight: 600; }
 
 .wl-pct-badge-wrapper { display: flex; align-items: center; gap: 6px; }
 .wl-pct-badge-pill {

@@ -3,19 +3,22 @@ import { state } from './state.js';
 import { toNum, formatPercent, formatDayPercent, moneyFormatter } from './utils.js';
 
 // ── 动画化工具 ───────────────────────────────────────────
-export function animateNumericKpi(elementId, targetVal, startVal = 0, isPercent = false, prefix = '', isDayPercent = false) {
+// delta=true 时把数值包进 <span class="delta">，由 CSS 按涨跌方向着色（标签保持中灰）
+export function animateNumericKpi(elementId, targetVal, startVal = 0, isPercent = false, prefix = '', isDayPercent = false, delta = false) {
   const el = document.getElementById(elementId);
   if (!el) return;
   if (state.hideValues) return;
   const formatFn = isPercent ? (isDayPercent ? formatDayPercent : formatPercent) : moneyFormatter.format.bind(moneyFormatter);
+  const write = valStr => {
+    if (delta) el.innerHTML = `${prefix}<span class="delta ${targetVal >= 0 ? 'positive' : 'negative'}">${valStr}</span>`;
+    else el.textContent = prefix + valStr;
+  };
   if (typeof gsap === 'undefined') {
-    const valStr = formatFn(targetVal);
-    el.textContent = prefix + valStr;
+    write(formatFn(targetVal));
     return;
   }
   if (Math.abs(targetVal - startVal) < 0.001 && targetVal !== 0 && startVal !== 0) {
-    const valStr = formatFn(targetVal);
-    el.textContent = prefix + valStr;
+    write(formatFn(targetVal));
     return;
   }
   const obj = { value: startVal };
@@ -26,8 +29,7 @@ export function animateNumericKpi(elementId, targetVal, startVal = 0, isPercent 
     overwrite: "auto",
     onUpdate: () => {
       if (state.hideValues) return;
-      const valStr = formatFn(obj.value);
-      el.textContent = prefix + valStr;
+      write(formatFn(obj.value));
     }
   });
 }

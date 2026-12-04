@@ -45,6 +45,15 @@ export async function loadLatest(isSilent = false, forceRender = false) {
   latestRenderSnapshot = snapshot;
 }
 
+// ── 涨跌语义色：金额类数值保持近黑，仅涨跌幅百分比着色 ───────────────
+const deltaClass = v => (v >= 0 ? 'positive' : 'negative');
+
+/** 指标脚注：标签中灰 + 百分比粗体着色 */
+function setRateFoot(id, label, value, text) {
+  const el = document.getElementById(id);
+  if (el) el.innerHTML = `${label}<span class="delta ${deltaClass(value)}">${text}</span>`;
+}
+
 // ── KPI 渲染 ──────────────────────────────────────────────
 function renderKpis(isSilent = false) {
   const h = state.holdings;
@@ -67,20 +76,20 @@ function renderKpis(isSilent = false) {
     
     const pnlEl = document.getElementById('totalPnl');
     pnlEl.textContent = '¥****';
-    pnlEl.className   = `kpi-value ${totalPnl >= 0 ? 'positive' : 'negative'}`;
-    document.getElementById('totalPnlRate').textContent = `组合收益率 ${formatPercent(totalRate)}`;
+    pnlEl.className   = 'kpi-value';
+    setRateFoot('totalPnlRate', '组合收益率 ', totalRate, formatPercent(totalRate));
 
     const dayEl = document.getElementById('dayPnl');
     dayEl.textContent = '¥****';
-    dayEl.className   = `kpi-value ${totalDayPnl >= 0 ? 'positive' : 'negative'}`;
-    document.getElementById('dayPnlRate').textContent = `相对昨收 ${formatDayPercent(totalDayRate)}`;
+    dayEl.className   = 'kpi-value';
+    setRateFoot('dayPnlRate', '相对昨收 ', totalDayRate, formatDayPercent(totalDayRate));
 
     const monthPnl     = s ? (s.month_pnl ?? 0) : 0;
     const monthPnlRate = s ? toNum(s.month_pnl_pct) : 0;
     const monthEl = document.getElementById('monthPnl');
     monthEl.textContent = '¥****';
-    monthEl.className   = `kpi-value ${monthPnl >= 0 ? 'positive' : 'negative'}`;
-    document.getElementById('monthPnlRate').textContent = `本月累计 ${formatPercent(monthPnlRate)}`;
+    monthEl.className   = 'kpi-value';
+    setRateFoot('monthPnlRate', '本月累计 ', monthPnlRate, formatPercent(monthPnlRate));
 
     document.getElementById('topWeight').textContent  = formatPercent(top.weight);
     const top4El = document.getElementById('top4Weight') || document.getElementById('top3Weight');
@@ -93,44 +102,41 @@ function renderKpis(isSilent = false) {
     const pfPnlEl = document.getElementById('pfTotalPnl');
     if (pfPnlEl) {
       pfPnlEl.textContent = '¥****';
-      pfPnlEl.className = `kpi-value ${totalPnl >= 0 ? 'positive' : 'negative'}`;
+      pfPnlEl.className = 'kpi-value';
     }
 
     const pfRateEl = document.getElementById('pfTotalRate');
     if (pfRateEl) {
       pfRateEl.textContent = `${totalRate >= 0 ? '+' : ''}${formatPercent(totalRate)}`;
-      pfRateEl.className = `kpi-value ${totalRate >= 0 ? 'positive' : 'negative'}`;
+      pfRateEl.className = `kpi-value rate ${deltaClass(totalRate)}`;
     }
 
     const pfDayEl = document.getElementById('pfDayPnl');
     if (pfDayEl) {
       pfDayEl.textContent = '¥****';
-      pfDayEl.className = `kpi-value ${totalDayPnl >= 0 ? 'positive' : 'negative'}`;
+      pfDayEl.className = 'kpi-value';
     }
-    const pfDayRateEl = document.getElementById('pfDayPnlRate');
-    if (pfDayRateEl) {
-      pfDayRateEl.textContent = `相对昨收 ${formatDayPercent(totalDayRate)}`;
-    }
+    setRateFoot('pfDayPnlRate', '相对昨收 ', totalDayRate, formatDayPercent(totalDayRate));
   } else if (isSilent) {
     // 如果是静默更新
     document.getElementById('totalMarket').textContent = moneyFormatter.format(totalMarket);
     
     const pnlEl = document.getElementById('totalPnl');
     pnlEl.textContent = moneyFormatter.format(totalPnl);
-    pnlEl.className   = `kpi-value ${totalPnl >= 0 ? 'positive' : 'negative'}`;
-    document.getElementById('totalPnlRate').textContent = `组合收益率 ${formatPercent(totalRate)}`;
+    pnlEl.className   = 'kpi-value';
+    setRateFoot('totalPnlRate', '组合收益率 ', totalRate, formatPercent(totalRate));
 
     const dayEl = document.getElementById('dayPnl');
     dayEl.textContent = moneyFormatter.format(totalDayPnl);
-    dayEl.className   = `kpi-value ${totalDayPnl >= 0 ? 'positive' : 'negative'}`;
-    document.getElementById('dayPnlRate').textContent = `相对昨收 ${formatDayPercent(totalDayRate)}`;
+    dayEl.className   = 'kpi-value';
+    setRateFoot('dayPnlRate', '相对昨收 ', totalDayRate, formatDayPercent(totalDayRate));
 
     const monthPnl     = s ? (s.month_pnl ?? 0) : 0;
     const monthPnlRate = s ? toNum(s.month_pnl_pct) : 0;
     const monthEl = document.getElementById('monthPnl');
     monthEl.textContent = moneyFormatter.format(monthPnl);
-    monthEl.className   = `kpi-value ${monthPnl >= 0 ? 'positive' : 'negative'}`;
-    document.getElementById('monthPnlRate').textContent = `本月累计 ${formatPercent(monthPnlRate)}`;
+    monthEl.className   = 'kpi-value';
+    setRateFoot('monthPnlRate', '本月累计 ', monthPnlRate, formatPercent(monthPnlRate));
 
     document.getElementById('topWeight').textContent  = formatPercent(top.weight);
     const top4El = document.getElementById('top4Weight') || document.getElementById('top3Weight');
@@ -143,24 +149,21 @@ function renderKpis(isSilent = false) {
     const pfPnlEl = document.getElementById('pfTotalPnl');
     if (pfPnlEl) {
       pfPnlEl.textContent = moneyFormatter.format(totalPnl);
-      pfPnlEl.className = `kpi-value ${totalPnl >= 0 ? 'positive' : 'negative'}`;
+      pfPnlEl.className = 'kpi-value';
     }
 
     const pfRateEl = document.getElementById('pfTotalRate');
     if (pfRateEl) {
       pfRateEl.textContent = `${totalRate >= 0 ? '+' : ''}${formatPercent(totalRate)}`;
-      pfRateEl.className = `kpi-value ${totalRate >= 0 ? 'positive' : 'negative'}`;
+      pfRateEl.className = `kpi-value rate ${deltaClass(totalRate)}`;
     }
 
     const pfDayEl = document.getElementById('pfDayPnl');
     if (pfDayEl) {
       pfDayEl.textContent = moneyFormatter.format(totalDayPnl);
-      pfDayEl.className = `kpi-value ${totalDayPnl >= 0 ? 'positive' : 'negative'}`;
+      pfDayEl.className = 'kpi-value';
     }
-    const pfDayRateEl = document.getElementById('pfDayPnlRate');
-    if (pfDayRateEl) {
-      pfDayRateEl.textContent = `相对昨收 ${formatDayPercent(totalDayRate)}`;
-    }
+    setRateFoot('pfDayPnlRate', '相对昨收 ', totalDayRate, formatDayPercent(totalDayRate));
   } else {
     // 使用 GSAP 数字滚动动画
     const prev = state.prevValues || {
@@ -172,23 +175,23 @@ function renderKpis(isSilent = false) {
     };
     
     animateNumericKpi('totalMarket', totalMarket, prev.totalMarket);
-    
+
     const pnlEl = document.getElementById('totalPnl');
-    pnlEl.className = `kpi-value ${totalPnl >= 0 ? 'positive' : 'negative'}`;
+    pnlEl.className = 'kpi-value';
     animateNumericKpi('totalPnl', totalPnl, prev.totalPnl);
-    animateNumericKpi('totalPnlRate', totalRate, prev.totalPnlRate, true, '组合收益率 ');
+    animateNumericKpi('totalPnlRate', totalRate, prev.totalPnlRate, true, '组合收益率 ', false, true);
 
     const dayEl = document.getElementById('dayPnl');
-    dayEl.className = `kpi-value ${totalDayPnl >= 0 ? 'positive' : 'negative'}`;
+    dayEl.className = 'kpi-value';
     animateNumericKpi('dayPnl', totalDayPnl, prev.dayPnl);
-    animateNumericKpi('dayPnlRate', totalDayRate, prev.dayPnlRate, true, '相对昨收 ', true);
+    animateNumericKpi('dayPnlRate', totalDayRate, prev.dayPnlRate, true, '相对昨收 ', true, true);
 
     const monthPnl     = s ? (s.month_pnl ?? 0) : 0;
     const monthPnlRate = s ? toNum(s.month_pnl_pct) : 0;
     const monthEl = document.getElementById('monthPnl');
-    monthEl.className = `kpi-value ${monthPnl >= 0 ? 'positive' : 'negative'}`;
+    monthEl.className = 'kpi-value';
     animateNumericKpi('monthPnl', monthPnl, prev.monthPnl);
-    animateNumericKpi('monthPnlRate', monthPnlRate, prev.monthPnlRate, true, '本月累计 ');
+    animateNumericKpi('monthPnlRate', monthPnlRate, prev.monthPnlRate, true, '本月累计 ', false, true);
 
     animateNumericKpi('topWeight', top.weight, prev.topWeight, true);
     animateNumericKpi('top4Weight', top4, prev.top4Weight ?? prev.top3Weight ?? 0, true);
@@ -199,17 +202,17 @@ function renderKpis(isSilent = false) {
       animateNumericKpi('pfTotalMarket', totalMarket, prev.pfTotalMarket ?? prev.totalMarket);
 
       const pfPnlEl = document.getElementById('pfTotalPnl');
-      if (pfPnlEl) pfPnlEl.className = `kpi-value ${totalPnl >= 0 ? 'positive' : 'negative'}`;
+      if (pfPnlEl) pfPnlEl.className = 'kpi-value';
       animateNumericKpi('pfTotalPnl', totalPnl, prev.pfTotalPnl ?? prev.totalPnl);
 
       const pfRateEl = document.getElementById('pfTotalRate');
-      if (pfRateEl) pfRateEl.className = `kpi-value ${totalRate >= 0 ? 'positive' : 'negative'}`;
+      if (pfRateEl) pfRateEl.className = `kpi-value rate ${deltaClass(totalRate)}`;
       animateNumericKpi('pfTotalRate', totalRate, prev.pfTotalRate ?? prev.totalPnlRate, true, totalRate >= 0 ? '+' : '');
 
       const pfDayEl = document.getElementById('pfDayPnl');
-      if (pfDayEl) pfDayEl.className = `kpi-value ${totalDayPnl >= 0 ? 'positive' : 'negative'}`;
+      if (pfDayEl) pfDayEl.className = 'kpi-value';
       animateNumericKpi('pfDayPnl', totalDayPnl, prev.pfDayPnl ?? prev.dayPnl);
-      animateNumericKpi('pfDayPnlRate', totalDayRate, prev.pfDayPnlRate ?? prev.dayPnlRate, true, '相对昨收 ', true);
+      animateNumericKpi('pfDayPnlRate', totalDayRate, prev.pfDayPnlRate ?? prev.dayPnlRate, true, '相对昨收 ', true, true);
     } else {
       const pfMarketEl = document.getElementById('pfTotalMarket');
       if (pfMarketEl) pfMarketEl.textContent = moneyFormatter.format(totalMarket);
@@ -217,24 +220,21 @@ function renderKpis(isSilent = false) {
       const pfPnlEl = document.getElementById('pfTotalPnl');
       if (pfPnlEl) {
         pfPnlEl.textContent = moneyFormatter.format(totalPnl);
-        pfPnlEl.className = `kpi-value ${totalPnl >= 0 ? 'positive' : 'negative'}`;
+        pfPnlEl.className = 'kpi-value';
       }
 
       const pfRateEl = document.getElementById('pfTotalRate');
       if (pfRateEl) {
         pfRateEl.textContent = `${totalRate >= 0 ? '+' : ''}${formatPercent(totalRate)}`;
-        pfRateEl.className = `kpi-value ${totalRate >= 0 ? 'positive' : 'negative'}`;
+        pfRateEl.className = `kpi-value rate ${deltaClass(totalRate)}`;
       }
 
       const pfDayEl = document.getElementById('pfDayPnl');
       if (pfDayEl) {
         pfDayEl.textContent = moneyFormatter.format(totalDayPnl);
-        pfDayEl.className = `kpi-value ${totalDayPnl >= 0 ? 'positive' : 'negative'}`;
+        pfDayEl.className = 'kpi-value';
       }
-      const pfDayRateEl = document.getElementById('pfDayPnlRate');
-      if (pfDayRateEl) {
-        pfDayRateEl.textContent = `相对昨收 ${formatDayPercent(totalDayRate)}`;
-      }
+      setRateFoot('pfDayPnlRate', '相对昨收 ', totalDayRate, formatDayPercent(totalDayRate));
     }
   }
 
