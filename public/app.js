@@ -115,12 +115,14 @@ async function boot() {
       loadWatchlist(false),
       loadIndices(),
     ]);
+    return true;
   } catch (err) {
     document.getElementById('sourceState').textContent = `加载失败: ${err.message}`;
     document.getElementById('subtitle').textContent = '无法连接到数据服务，请确认后端服务已启动';
+    return false;
   }
 }
 
-boot().finally(() => {
-  poller.start();
+boot().then((ok) => {
+  poller.start({ initialLoaded: ok });
 });

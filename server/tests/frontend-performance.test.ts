@@ -286,3 +286,65 @@ test('前端 dayjs 日期工具：跨月/闰年加减天数、周一偏移、月
   assert.equal(monthEndKey('2024-02'), '2024-02-29');
   assert.match(beijingTodayYmd(), /^\d{4}-\d{2}-\d{2}$/);
 });
+
+test('智能轮询：拉取失败不推进基线并在下次轮询重试；首屏失败后自动恢复', async () => {
+  // @ts-expect-error 纯前端 ESM 模块无 .d.ts 声明
+  const { createSmartPoller } = await import('../../public/js/poller.js');
+  let statusPayload = { lastRefresh: '2026-12-04T03:00:00.000Z', tradingHours: true };
+  let failNextDataLoad = false;
+  let dataAttempts = 0;
+  let dataSuccesses = 0;
+  const fakeDoc = { hidden: false, addEventListener: () => {}, removeEventListener: () => {} };
+
+  const poller = createSmartPoller({
+    fetchStatus: async () => statusPayload,
+    onDataChanged: async () => {
+      dataAttempts++;
+      if (failNextDataLoad) {
+        failNextDataLoad = false;
+        throw new Error('模拟网络中断');
+      }
+      dataSuccesses++;
+    },
+    onIndicesTick: async () => {},
+    doc: fakeDoc,
+    setTimer: () => 1,
+    clearTimer: () => {},
+  });
+
+  await poller.start({ initialLoaded: true });
+
+  // 1. 服务端有新数据，但本次拉取遇网络错误
+  statusPayload = { lastRefresh: '2026-12-04T03:01:00.000Z', tradingHours: true };
+  failNextDataLoad = true;
+  await poller.tick();
+  assert.equal(dataAttempts, 1);
+  assert.equal(dataSuccesses, 0);
+
+  // 2. 下次轮询即使服务端 lastRefresh 未变，仍自动重试并成功
+  await poller.tick();
+  assert.equal(dataAttempts, 2);
+  assert.equal(dataSuccesses, 1);
+
+  // 3. 成功后基线已推进，再次轮询不再重复拉取
+  await poller.tick();
+  assert.equal(dataAttempts, 2);
+  poller.stop();
+
+  // 4. 首屏 boot 失败（initialLoaded: false），下次轮询即使服务端无新刷新也会补拉恢复
+  let recoveryAttempts = 0;
+  const recoveryPoller = createSmartPoller({
+    fetchStatus: async () => statusPayload,
+    onDataChanged: async () => { recoveryAttempts++; },
+    onIndicesTick: async () => {},
+    doc: fakeDoc,
+    setTimer: () => 1,
+    clearTimer: () => {},
+  });
+  await recoveryPoller.start({ initialLoaded: false });
+  await recoveryPoller.tick();
+  assert.equal(recoveryAttempts, 1);
+  await recoveryPoller.tick();
+  assert.equal(recoveryAttempts, 1);
+  recoveryPoller.stop();
+});

@@ -6,7 +6,7 @@ let watchlistLoaded = false;
 
 export async function loadWatchlist(isSilent = false) {
   const resp = await fetch('/api/watchlist');
-  if (!resp.ok) return;
+  if (!resp.ok) throw new Error(`API ${resp.status}`);
   const data = await resp.json();
   const list = data.watchlist || [];
   // 与当前列表比较，拖拽后的本地顺序也参与判断。

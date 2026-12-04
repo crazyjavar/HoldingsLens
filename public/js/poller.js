@@ -22,6 +22,7 @@ export function createSmartPoller({
 }) {
   let timerId = null;
   let lastSeenRefresh = undefined; // undefined 表示尚未同步过
+  let needsRetry = false;          // 首屏加载失败或基线未建立时标记需要重试
   let lastTrading = true;
   let running = false;
   let inFlight = false;
@@ -47,20 +48,19 @@ export function createSmartPoller({
       lastTrading = trading;
       nextDelay = trading ? tradingIntervalMs : idleIntervalMs;
 
-      const changed = lastSeenRefresh !== undefined && serverRefresh !== lastSeenRefresh;
-      if (lastSeenRefresh === undefined) {
-        // 首次同步记录基线，boot() 已完成首屏加载，不重复拉取
-        lastSeenRefresh = serverRefresh;
-      } else if (changed) {
-        lastSeenRefresh = serverRefresh;
+      const changed = needsRetry || lastSeenRefresh === undefined || serverRefresh !== lastSeenRefresh;
+      if (changed) {
+        // 先确保数据拉取成功再推进基线，避免一次网络错误后丢失重试机会
         await onDataChanged();
+        lastSeenRefresh = serverRefresh;
+        needsRetry = false;
       }
 
       if (trading || changed || forceIndices) {
         await onIndicesTick();
       }
     } catch (_) {
-      // 忽略临时网络错误，按当前节奏继续调度
+      // 忽略临时网络错误，保留旧基线以便下次轮询自动重试
     } finally {
       inFlight = false;
       if (running && !(doc && doc.hidden)) {
@@ -82,17 +82,20 @@ export function createSmartPoller({
   }
 
   return {
-    async start() {
+    async start({ initialLoaded = true } = {}) {
       if (running) return;
       running = true;
+      needsRetry = !initialLoaded;
       if (doc && typeof doc.addEventListener === 'function') {
         doc.addEventListener('visibilitychange', handleVisibilityChange);
       }
       // 先同步一次基线状态，确定当前是否交易时段并安排下一次轮询
       try {
         const status = await fetchStatus();
-        lastSeenRefresh = status?.lastRefresh ?? null;
         lastTrading = Boolean(status?.tradingHours);
+        if (initialLoaded) {
+          lastSeenRefresh = status?.lastRefresh ?? null;
+        }
       } catch (_) {}
       if (running && !(doc && doc.hidden)) {
         scheduleNext(lastTrading ? tradingIntervalMs : idleIntervalMs);

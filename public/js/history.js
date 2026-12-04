@@ -9,7 +9,7 @@ let historyRenderSnapshot = null;
 
 export async function loadHistory(days = 5000) {
   const resp = await fetch(`/api/holdings/history?days=${days}`);
-  if (!resp.ok) return;
+  if (!resp.ok) throw new Error(`API ${resp.status}`);
   const data = await resp.json();
   const history = data.history || [];
   const snapshot = JSON.stringify(history);
